@@ -60,7 +60,11 @@ jobs:
         recipe: ${{ fromJSON(needs.discover.outputs.recipes) }}
     steps:
       - name: Pin pacman to the Arch Linux Archive
-        run: echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git namcap
@@ -89,7 +93,11 @@ jobs:
       image: archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239
     steps:
       - name: Pin pacman to the Arch Linux Archive
-        run: echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git jq
@@ -177,7 +185,11 @@ jobs:
           }
 
       - name: Pin pacman to the Arch Linux Archive
-        run: echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git openssh
