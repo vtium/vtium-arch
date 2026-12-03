@@ -21,6 +21,16 @@ concurrency:
 permissions:
   contents: read
 
+# Every job that runs pacman builds on one pinned Arch: the container image is
+# named by digest (archlinux:base-devel, tag base-devel-20261108.0.623074),
+# and each job points pacman at the Arch Linux Archive on this date before its
+# first pacman call, so a package Arch ships later never reaches a build. The
+# date is the same one vtium's Cullet Mono container uses. To move to a newer
+# Arch, change this date and the three image digests below in one commit; the
+# README says how to choose them.
+env:
+  ARCH_ARCHIVE_DATE: 2026/11/20
+
 jobs:
   # The recipes are the directories that hold a PKGBUILD, so a new recipe
   # needs no change here.
@@ -43,12 +53,19 @@ jobs:
     needs: discover
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239
     strategy:
       fail-fast: false
       matrix:
         recipe: ${{ fromJSON(needs.discover.outputs.recipes) }}
     steps:
+      - name: Pin pacman to the Arch Linux Archive
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
+
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git namcap
 
@@ -73,8 +90,15 @@ jobs:
     needs: discover
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239
     steps:
+      - name: Pin pacman to the Arch Linux Archive
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
+
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git jq
 
@@ -149,7 +173,7 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-latest
     container:
-      image: archlinux:base-devel
+      image: archlinux:base-devel@sha256:fa2d4ce3310ddd90a4208e5168be8ad367da5129af1245f38fd2d803bcbe3239
     steps:
       - name: Require the AUR key
         env:
@@ -159,6 +183,13 @@ jobs:
             echo "::error::AUR_SSH_KEY is unset, so this run cannot publish to the AUR."
             exit 1
           }
+
+      - name: Pin pacman to the Arch Linux Archive
+        # The archive is one host and can answer slowly, so pacman waits
+        # rather than giving up on a slow download.
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git openssh
