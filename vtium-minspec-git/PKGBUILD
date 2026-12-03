@@ -137,6 +137,10 @@ _cache_pinned() {
 #   - HWACCEL=off and DISPLAY_BUFFERS=2, the defaults the console and
 #     vtium-config read for hwaccel and display-buffers (ADR-1500 D8). The
 #     minspec build has no GPU path, and keeps two buffers for each display.
+#   - DEFAULT_FONT=terminus, the bitmap font that the minspec build draws
+#     first. A build with any feature draws Cullet Mono first unless
+#     DEFAULT_FONT names the font, so the recipe names it whatever
+#     VTIUM_FEATURES holds. A Makefile that predates the variable ignores it.
 #   - --frozen, because prepare() fetched the crates.
 #   - XDG_CACHE_HOME, the cache that prepare() fills with the pinned font
 #     sources, where make font-files and make cullet-mono look for them.
@@ -148,7 +152,8 @@ _make() {
   CARGO_TARGET_DIR=target XDG_CACHE_HOME="$srcdir/cache" \
     make -C "$srcdir/vtium" PREFIX=/usr \
     FEATURES="${VTIUM_FEATURES-}" HWACCEL=off \
-    DISPLAY_BUFFERS=2 CARGO_BUILD_FLAGS=--frozen "$@"
+    DISPLAY_BUFFERS=2 DEFAULT_FONT=terminus \
+    CARGO_BUILD_FLAGS=--frozen "$@"
 }
 
 # The console, built with vtium's minspec profile, and its glyph helper.
