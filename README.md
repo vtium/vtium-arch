@@ -32,6 +32,8 @@ vtium runs on a VT in one of two modes. In direct mode, which the install turns 
 
 An upgrade changes no VT. On a machine that an earlier install claimed through the template link alone, vtium does not start at boot on VTs 2 to 5. The upgrade's message then names those VTs and the command that starts vtium at boot there, `sudo vtium console enable --direct --all`, and `vtium console status` names them too.
 
+An upgrade also runs `vtium-config activate-shipped`, which activates the resources the new version ships and the one before did not, such as a new shader. It changes `/etc/vtium/batch.conf` only when that file exists, keeps the earlier file as `/etc/vtium/batch.conf.bak`, and leaves a resource you deactivated inactive. Without `batch.conf`, vtium already uses every resource it ships. A vtium-config from a release before the command is not asked to run it.
+
 You can choose otherwise at any time:
 
 ```sh

@@ -69,8 +69,32 @@ reset() {
 	cat '$tmp/vtium-err' >&2
 	exit "\$(cat '$tmp/vtium-status')"
 	EOF
-	chmod +x "$tmp/bin/systemctl" "$tmp/bin/vtium"
+	# The stand-in vtium-config records each call too. It knows the command
+	# activate-shipped unless the file config-old exists, as a vtium-config
+	# from a release before the command, and answers it with what
+	# shipped SAID STATUS sets.
+	cat >"$tmp/bin/vtium-config" <<-EOF
+	#!/bin/bash
+	printf 'vtium-config %s\\n' "\$*" >>'$tmp/calls'
+	case "\$*" in
+	'--help activate-shipped') [ ! -e '$tmp/config-old' ] || exit 2 ;;
+	activate-shipped)
+		[ ! -e '$tmp/config-old' ] || { echo "vtium-config: unknown command activate-shipped" >&2; exit 2; }
+		cat '$tmp/config-out'
+		exit "\$(cat '$tmp/config-status')" ;;
+	*) echo "vtium-config: the install script may not run vtium-config \$*" >&2; exit 2 ;;
+	esac
+	EOF
+	chmod +x "$tmp/bin/systemctl" "$tmp/bin/vtium" "$tmp/bin/vtium-config"
+	rm -f "$tmp/config-old"
 	answer 0 "" ""
+	shipped "" 0
+}
+# shipped SAID STATUS: what the stand-in vtium-config activate-shipped
+# prints on standard output, and the status it exits with.
+shipped() {
+	printf '%s' "$1" >"$tmp/config-out"
+	printf '%s\n' "$2" >"$tmp/config-status"
 }
 link() { ln -s "/usr/lib/systemd/system/$1" "$tmp/root/etc/systemd/system/$2"; }
 # ships UNIT: the package ships UNIT, as the script's test [ -e
@@ -220,7 +244,43 @@ for script in "${scripts[@]}"; do
 	expect "$name: an upgrade names the running VTs" "$(run "$script" post_upgrade)" \
 		"    These still run the build they started with:" "      vtium@tty3.service" "status 0"
 	expect "$name: an upgrade runs no vtium console" "$(calls)" "!console enable --direct --all" "!console disable --all"
-	check "$name: an upgrade runs no vtium console at all" '[ -z "$(calls)" ]' "$(calls)"
+	check "$name: an upgrade runs no vtium console at all" '! grep -q "^console" <<<"$(calls)"' "$(calls)"
+
+	# An upgrade runs vtium-config activate-shipped, which adds to batch.conf
+	# what the new version ships. When it prints nothing, nothing was new
+	# and the upgrade says nothing of it.
+	reset
+	expect "$name: an upgrade with nothing new says nothing of the resources" "$(run "$script" post_upgrade)" \
+		"!==> vtium activated the resources this version newly ships:" "status 0"
+	expect "$name: an upgrade runs vtium-config activate-shipped" "$(calls)" "vtium-config activate-shipped"
+	# What it activated is shown under a heading, indented and wrapped.
+	reset
+	shipped "This vtium ships 1 new resource, so vtium-config activated it in /etc/vtium/batch.conf. The earlier file is kept as /etc/vtium/batch.conf.bak; copy it back over /etc/vtium/batch.conf to undo the change.
+activated	shader	/usr/share/vtium/shaders/glow.vtshader
+" 0
+	expect "$name: an upgrade shows the resources it activated" "$(run "$script" post_upgrade)" \
+		"==> vtium activated the resources this version newly ships:" \
+		"      This vtium ships 1 new resource, so vtium-config activated it in" \
+		"      activated	shader	/usr/share/vtium/shaders/glow.vtshader" \
+		"status 0"
+	# A failure is shown and never fails the upgrade.
+	reset
+	shipped "vtium-config: activate-shipped could not write /etc/vtium/batch.conf: Permission denied" 1
+	expect "$name: a failed activation says so and the upgrade succeeds" "$(run "$script" post_upgrade)" \
+		"==> vtium could not activate the resources this version newly ships:" \
+		"      vtium-config: activate-shipped could not write /etc/vtium/batch.conf:" \
+		"status 0"
+	# A vtium-config from a release before the command is not asked to run it.
+	reset
+	: >"$tmp/config-old"
+	expect "$name: an upgrade to a vtium-config without the command changes nothing" "$(run "$script" post_upgrade)" \
+		"!==> vtium could not activate the resources this version newly ships:" "status 0"
+	expect "$name: an upgrade does not run a command vtium-config lacks" "$(calls)" "!vtium-config activate-shipped"
+	# A first install runs no activate-shipped: with no batch.conf vtium
+	# already uses every resource it ships.
+	reset
+	run "$script" post_install >/dev/null
+	expect "$name: a first install runs no activate-shipped" "$(calls)" "!vtium-config activate-shipped"
 
 	# A VT in seat mode: its links name vtium-seat@.service, and its unit is
 	# vtium-seat@ttyN.service. The removal names each link and the VT's
@@ -290,7 +350,7 @@ for script in "${scripts[@]}"; do
 		"==> vtium does not start at boot on VTs 2, 3, 4, and 5. It holds them through" \
 		"      sudo vtium console enable --direct --all" \
 		"status 0"
-	check "$name: the note at an upgrade runs no vtium console" '[ -z "$(calls)" ]' "$(calls)"
+	check "$name: the note at an upgrade runs no vtium console" '! grep -q "^console" <<<"$(calls)"' "$(calls)"
 	check "$name: no line of the upgrade's note is longer than 78 columns" '! awk "length > 78" <<<"$out" | grep -q .' "$out"
 	# A VT with its own link or a want at boot is held, so only the others
 	# are named.
