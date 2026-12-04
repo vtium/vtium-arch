@@ -6,7 +6,7 @@ This repository is the Arch Linux packaging of [vtium](https://github.com/vtium/
 
 | Directory | What it builds | What it builds from |
 |---|---|---|
-| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU and `split` runs most of vtium without root, and the GPU path on by default | a release: the tag `v0.1.0-alpha.13`, checked against the maintainer's signature |
+| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU, `split` runs most of vtium without root and `session-processes` reads each console's programs' output in a process of its own, and the GPU path on by default | a release: the tag `v0.1.0-alpha.14`, checked against the maintainer's signature |
 | `vtium-git/` | the same console | the tip of vtium's `main` |
 | `vtium-minspec/` | vtium's smallest console, with no feature | the same release tag |
 | `vtium-minspec-git/` | the same console | the tip of `main` |
@@ -31,6 +31,8 @@ vtium runs on a VT in one of two modes. In direct mode, which the install turns 
 `vtium console` refuses to change anything while kmscon holds the template link `/etc/systemd/system/autovt@.service`, while `loginctl` cannot say which sessions run, and on a machine not booted with systemd, such as a chroot. The install still succeeds. Its message then says that vtium claimed no VT, gives the reason, and names the command to run once the reason is gone, `sudo vtium console enable --direct --all`.
 
 An upgrade changes no VT. On a machine that an earlier install claimed through the template link alone, vtium does not start at boot on VTs 2 to 5. The upgrade's message then names those VTs and the command that starts vtium at boot there, `sudo vtium console enable --direct --all`, and `vtium console status` names them too.
+
+An upgrade also runs `vtium-config activate-shipped`, which activates the resources the new version ships and the one before did not, such as a new shader. It changes `/etc/vtium/batch.conf` only when that file exists, keeps the earlier file as `/etc/vtium/batch.conf.bak`, and leaves a resource you deactivated inactive. Without `batch.conf`, vtium already uses every resource it ships. A vtium-config from a release before the command is not asked to run it.
 
 You can choose otherwise at any time:
 
