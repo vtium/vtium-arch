@@ -141,7 +141,7 @@ git reset -q --hard HEAD~1
 echo "# uncommitted" >>vtium-git/PKGBUILD
 expect "has changes that are not committed" "an uncommitted change is refused" vtium-git
 git checkout -q vtium-git/PKGBUILD
-sed -i 's/^pkgrel=1/pkgrel=2/' vtium-git/PKGBUILD
+sed -i 's/^pkgrel=.*/pkgrel=99/' vtium-git/PKGBUILD
 git commit -q -am "a stale .SRCINFO"
 expect "is not what makepkg --printsrcinfo prints" "a stale .SRCINFO is refused" vtium-git
 
