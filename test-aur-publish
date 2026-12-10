@@ -114,7 +114,7 @@ pushed() {
 # The AUR checks each commit it receives and refuses one whose keys/ holds
 # anything but pgp/. From 4250b3c on, this repository's own history of
 # vtium held keys/ssh/, so the history aur-publish pushes leaves it out.
-head=$(pushed vtium)
+head=$(pushed vtium || true)
 bad=$(for c in $(git rev-list "${head:-HEAD}"); do
 	git ls-tree --name-only "$c:keys" 2>/dev/null | grep -vx pgp | sed "s|^|$(git rev-parse --short "$c"):keys/|" || true
 done)

@@ -6,9 +6,11 @@
 #   ./test-publish-aur
 #
 # Each stand-in is a bare repository that holds what the AUR would hold for
-# one recipe: the recipe's whole history (same), its history but for the
-# last commit (behind), a commit of its own (diverged), or nothing (empty),
-# which is how the AUR answers for a repository it does not have.
+# one recipe: the history aur-history prints for it (same), that history
+# but for the last commit (behind), the recipe's split history up to the
+# commit before keys/ssh/ came in (before-ssh), a commit of its own
+# (diverged), or nothing (empty), which is how the AUR answers for a
+# repository it does not have.
 #
 # Each case reads "CONDITION && ok || fail": ok only prints, so fail runs
 # exactly when CONDITION fails.
@@ -44,16 +46,20 @@ git commit -q --allow-empty -m "the publish-aur under test"
 # order of recipes below, replacing those of the last call.
 recipes=(vtium vtium-git vtium-terminfo vtium-terminfo-git vtium-fonts vtium-minspec vtium-minspec-git vtium-minspec-gpu vtium-minspec-gpu-git)
 aur() {
-	local i d kind split
+	local i d kind history first
 	rm -rf "${tmp:?}/aur"
 	for i in "${!recipes[@]}"; do
 		d=${recipes[$i]}
 		kind=${*:$((i + 1)):1}
 		git init -q --bare "$tmp/aur/$d.git"
-		split=$(git subtree split --prefix "$d" HEAD 2>/dev/null)
+		history=$(./aur-history "$d")
 		case $kind in
-		same) git push -q "$tmp/aur/$d.git" "$split:refs/heads/master" ;;
-		behind) git push -q "$tmp/aur/$d.git" "$split~1:refs/heads/master" ;;
+		same) git push -q "$tmp/aur/$d.git" "$history:refs/heads/master" ;;
+		behind) git push -q "$tmp/aur/$d.git" "$history~1:refs/heads/master" ;;
+		before-ssh)
+			first=$(git log --format=%H --diff-filter=A -- "$d/keys/ssh" | tail -n1)
+			git push -q "$tmp/aur/$d.git" "$(git subtree split --prefix "$d" "$first^" 2>/dev/null):refs/heads/master"
+			;;
 		diverged)
 			rm -rf "$tmp/other"
 			git init -q "$tmp/other"
@@ -88,6 +94,17 @@ for d in vtium-minspec vtium-minspec-git vtium-minspec-gpu vtium-minspec-gpu-git
 	has "publish-aur: $d is never published; ci/unpublished names it." && ! has "aur@aur.archlinux.org/$d.git" &&
 		ok "$d, which ci/unpublished names, is never published" || fail "$d, which ci/unpublished names, is never published" "$out"
 done
+
+# The AUR as it stood when the publish after #36 failed: vtium,
+# vtium-fonts and vtium-terminfo hold their history from before keys/ssh/,
+# and the -git recipes are up to date. The history each release recipe
+# pushes leaves keys/ssh/ out and is a fast-forward of what the AUR holds.
+aur before-ssh same before-ssh same before-ssh empty empty empty empty
+run
+[ "$code" = 0 ] && [ "$(pushes)" = "vtium vtium-fonts vtium-terminfo " ] && has "publish-aur: vtium moves on the AUR from" &&
+	! has "::warning::" &&
+	ok "a release recipe whose AUR history predates keys/ssh/ moves on as a fast-forward" ||
+	fail "a release recipe whose AUR history predates keys/ssh/ moves on as a fast-forward" "exit $code, pushes $(pushes): $out"
 
 # Up to date everywhere: nothing to push.
 aur same same same same same empty empty empty empty
