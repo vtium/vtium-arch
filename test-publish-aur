@@ -30,12 +30,14 @@ fail() {
 	fails=$((fails + 1))
 }
 
-# The clone, with the working copy's publish-aur and ci/unpublished
-# committed in it, so a change to either is tested before it is committed.
+# The clone, with the working copy's publish-aur, ci/unpublished,
+# aur-publish and aur-history committed in it, so a change to any of them is
+# tested before it is committed.
 git clone -q "$here" "$tmp/clone"
 cd "$tmp/clone"
 cp "$here/ci/publish-aur" "$here/ci/unpublished" ci/
-git add ci/publish-aur ci/unpublished
+cp "$here/aur-publish" "$here/aur-history" .
+git add ci/publish-aur ci/unpublished aur-publish aur-history
 git commit -q --allow-empty -m "the publish-aur under test"
 
 # aur KIND...: stand-in AUR repositories, one KIND for each recipe in the

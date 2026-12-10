@@ -8,15 +8,15 @@
 #
 # publish-aur looks at every recipe, the directories that hold a PKGBUILD,
 # apart from those that ci/unpublished names, which it never publishes. For
-# each, it compares the history aur-publish would push, git subtree split
-# --prefix DIR, with the AUR repository's master, read with git ls-remote:
+# each, it compares the history aur-publish would push, which ./aur-history
+# DIR prints, with the AUR repository's master, read with git ls-remote:
 #
 #   - When they are the same, the AUR is up to date, and it pushes nothing.
-#   - When the AUR's master is an ancestor of the split, the push is a
+#   - When the AUR's master is an ancestor of that history, the push is a
 #     fast-forward, and it runs aur-publish DIR.
 #   - When the AUR has no repository of that name, it runs aur-publish DIR,
 #     whose first push creates the repository.
-#   - When the AUR holds commits the split lacks, it pushes nothing for that
+#   - When the AUR holds commits that history lacks, it pushes nothing for that
 #     recipe and prints a warning, since only a person can tell which history
 #     is right.
 #
@@ -99,8 +99,8 @@ for d in "${order[@]}"; do
 		state[$d]=unpublished
 		continue
 	fi
-	if ! split=$(git subtree split --prefix "$d" HEAD 2>/dev/null); then
-		echo "::error::git subtree split --prefix $d failed"
+	if ! history=$(./aur-history "$d"); then
+		echo "::error::./aur-history $d failed"
 		state[$d]=failed failed+=("$d")
 		continue
 	fi
@@ -114,14 +114,14 @@ for d in "${order[@]}"; do
 	if [ -z "$aur" ]; then
 		echo "publish-aur: $d has no AUR repository yet, and its first push creates it."
 		state[$d]=push
-	elif [ "$aur" = "$split" ]; then
+	elif [ "$aur" = "$history" ]; then
 		echo "publish-aur: $d is up to date on the AUR at ${aur:0:7}."
 		state[$d]=current
-	elif git merge-base --is-ancestor "$aur" "$split" 2>/dev/null; then
-		echo "publish-aur: $d moves on the AUR from ${aur:0:7} to ${split:0:7}."
+	elif git merge-base --is-ancestor "$aur" "$history" 2>/dev/null; then
+		echo "publish-aur: $d moves on the AUR from ${aur:0:7} to ${history:0:7}."
 		state[$d]=push
 	else
-		echo "::warning::The AUR repository $d holds commits that this repository's history of $d lacks: its master is ${aur:0:7}, which is not an ancestor of ${split:0:7}. publish-aur pushes nothing for $d; a person decides which history is right."
+		echo "::warning::The AUR repository $d holds commits that this repository's history of $d lacks: its master is ${aur:0:7}, which is not an ancestor of ${history:0:7}. publish-aur pushes nothing for $d; a person decides which history is right."
 		state[$d]=diverged diverged+=("$d")
 	fi
 done
