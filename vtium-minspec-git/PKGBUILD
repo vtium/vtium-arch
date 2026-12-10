@@ -18,7 +18,7 @@
 # commit that GitHub signs with its own key.
 
 pkgname=vtium-minspec-git
-pkgver=0.1.0alpha.15.r0.gd6367ae
+pkgver=0.1.0alpha.15.1.r0.gd0551d9
 pkgrel=1
 pkgdesc='Terminal for the Linux console, drawn through KMS/DRM: the smallest build, with no pictures and no GPU path (git main)'
 arch=('x86_64')
