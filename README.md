@@ -20,7 +20,7 @@ The four minspec recipes are never published on the AUR, because they are build 
 
 From 0.1.0-alpha.10 on, every console package installs vtium's own font files: Terminus, Unifont and Cullet Mono. Each console recipe downloads the font sources that vtium pins, and makepkg checks their SHA-256 before the build. The recipe then builds Cullet Mono from those sources with FontForge, so FontForge is a build dependency. vtium's tools find every font source in place, so they download nothing.
 
-The maintainer signs each release tag with an SSH key, and each release recipe carries its public key in `keys/ssh/allowed_signers`. The recipe's `prepare()` runs `git verify-tag` on the tag against that file alone, and stops the build unless the tag carries a good SSH signature by that key. makepkg checks only PGP signatures, so the source carries no `?signed`, and you import no key. git checks the signature with `ssh-keygen`, so `openssh` is a build dependency. A release recipe's `pkgver` is its tag without the `v` and without the hyphen before a pre-release, so `v0.1.0-alpha.6` is `0.1.0alpha.6`, which pacman sorts before `0.1.0`.
+The maintainer signs each release tag with an SSH key, and each release recipe carries its public key in `allowed_signers`, beside its `PKGBUILD`. The recipe's source lists the file with its SHA-256, so makepkg checks it and links it into `$srcdir`. The AUR refuses a `keys/` directory that holds anything but PGP keys in `keys/pgp/`, so the file stays out of `keys/`. The recipe's `prepare()` runs `git verify-tag` on the tag against that file alone, and stops the build unless the tag carries a good SSH signature by that key. makepkg checks only PGP signatures, so the source carries no `?signed`, and you import no key. git checks the signature with `ssh-keygen`, so `openssh` is a build dependency. A release recipe's `pkgver` is its tag without the `v` and without the hyphen before a pre-release, so `v0.1.0-alpha.6` is `0.1.0alpha.6`, which pacman sorts before `0.1.0`.
 
 ## What a console package does to your VTs
 
@@ -73,7 +73,7 @@ To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the w
 
 ## Publishing and testing by hand
 
-`aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own.
+`aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own.
 
 ```sh
 ./aur-publish --dry-run vtium-git   # runs every check and prints the push

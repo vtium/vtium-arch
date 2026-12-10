@@ -8,6 +8,10 @@
 # git reads no configuration of the user's (GIT_CONFIG_GLOBAL=/dev/null), so
 # no commit or tag here is signed with the user's key. The scratch keys have
 # no passphrase, so no passphrase prompt ever opens.
+#
+# Each case outside expect reads "CONDITION && ok || fail": ok only prints,
+# so fail runs exactly when CONDITION fails.
+# shellcheck disable=SC2015
 set -euo pipefail
 
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -19,6 +23,11 @@ export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 unset VTIUM_GIT_URL VTIUM_GIT_BRANCH VTIUM_FEATURES
 
 fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
 # expect WANT CASE ARGS...: runs aur-publish --dry-run ARGS in the clone and
 # checks that it passes (WANT is "pass") or refuses with WANT in its message.
 expect() {
@@ -37,7 +46,7 @@ expect() {
 }
 
 # Two scratch SSH keys with no passphrase: the one vtium's recipe names in
-# keys/ssh/allowed_signers, and another. stag SIGNER TAG signs TAG in the
+# allowed_signers, and another. stag SIGNER TAG signs TAG in the
 # scratch source with SIGNER's key, the way the maintainer's git signs a
 # release tag.
 for name in signer other; do
@@ -55,18 +64,27 @@ tag=v0.0.1-test
 # The clone, its vtium recipe pointed at the scratch source and key.
 git clone -q "$here" "$tmp/clone"
 cd "$tmp/clone"
-# The aur-publish under test is the working copy's, so a change to it is
-# tested before it is committed. The clone commits it, so the cases below
-# that reset the clone keep it.
-cp "$here/aur-publish" aur-publish
-git commit -q --allow-empty -am "the aur-publish under test"
-rm -rf vtium/keys
-mkdir -p vtium/keys/ssh
-printf 'test@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >vtium/keys/ssh/allowed_signers
+# The aur-publish and aur-history under test are the working copy's, so a
+# change to either is tested before it is committed. The clone commits
+# them, so the cases below that reset the clone keep them.
+cp "$here/aur-publish" "$here/aur-history" .
+git add aur-publish aur-history
+git commit -q --allow-empty -m "the aur-publish under test"
+# signers NAMESPACE writes vtium/allowed_signers, naming the scratch
+# signer's key for NAMESPACE, and gives the file's new SHA-256 to the
+# PKGBUILD and .SRCINFO.
+signers() {
+	local old new
+	old=$(sha256sum vtium/allowed_signers | cut -d' ' -f1)
+	printf 'test@example.com namespaces="%s" %s\n' "$1" "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >vtium/allowed_signers
+	new=$(sha256sum vtium/allowed_signers | cut -d' ' -f1)
+	sed -i "s/$old/$new/" vtium/PKGBUILD
+	(cd vtium && makepkg --printsrcinfo >.SRCINFO)
+}
 sed -i -e "s|^_tag=.*|_tag=$tag|" \
 	-e "s|git+https://github.com/vtium/vtium.git#tag=\([^\"?]*\)[^\"]*|git+file://$tmp/src#tag=\\1|" \
 	-e "/^validpgpkeys=/d" vtium/PKGBUILD
-(cd vtium && makepkg --printsrcinfo >.SRCINFO)
+signers git
 git add -A vtium
 git commit -q -m "point the release recipe at the scratch source and key"
 
@@ -82,23 +100,56 @@ expect "carries no SSH signature" "an unsigned tag is refused" vtium
 git -C "$tmp/src" tag -d "$tag" >/dev/null
 
 stag other "$tag"
-expect "carries no good signature by a key in vtium/keys/ssh/allowed_signers" "a tag signed by a key the recipe does not name is refused" vtium
+expect "carries no good signature by a key in vtium/allowed_signers" "a tag signed by a key the recipe does not name is refused" vtium
 git -C "$tmp/src" tag -d "$tag" >/dev/null
 
 stag signer "$tag"
 expect pass "a tag signed by the recipe's key passes" vtium
 
+# pushed DIR prints the commit that aur-publish --dry-run DIR would push.
+pushed() {
+	(cd "$tmp/clone" && ./aur-publish --dry-run "$1" 2>/dev/null) |
+		sed -n 's|^ *git push [^ ]* \([0-9a-f]*\):refs/heads/master$|\1|p'
+}
+# The AUR checks each commit it receives and refuses one whose keys/ holds
+# anything but pgp/. From 4250b3c on, this repository's own history of
+# vtium held keys/ssh/, so the history aur-publish pushes leaves it out.
+head=$(pushed vtium || true)
+bad=$(for c in $(git rev-list "${head:-HEAD}"); do
+	git ls-tree --name-only "$c:keys" 2>/dev/null | grep -vx pgp | sed "s|^|$(git rev-parse --short "$c"):keys/|" || true
+done)
+[ -n "$head" ] && [ -z "$bad" ] && ok "no commit vtium pushes holds keys/ but keys/pgp/" ||
+	fail "no commit vtium pushes holds keys/ but keys/pgp/" "pushed ${head:-nothing}, with ${bad//$'\n'/ }"
+# The AUR refuses a push that is not a fast-forward. Its vtium holds the
+# history from before keys/ssh/, which the pushed history carries unchanged.
+first=$(git log --format=%H --diff-filter=A -- vtium/keys/ssh | tail -n1)
+aurhead=$(git subtree split --prefix vtium "$first^" 2>/dev/null)
+[ -n "$head" ] && git merge-base --is-ancestor "$aurhead" "$head" &&
+	ok "vtium's pushed history is a fast-forward of the AUR's vtium before keys/ssh/" ||
+	fail "vtium's pushed history is a fast-forward of the AUR's vtium before keys/ssh/" "$(git rev-parse --short "$aurhead") is not an ancestor of ${head:-nothing}"
+
 # The key names the principal for the namespace git alone, so a signature
 # that names it for another namespace does not count.
-sed -i 's/namespaces="git"/namespaces="file"/' vtium/keys/ssh/allowed_signers
+signers file
 git commit -q -am "the key is allowed for another namespace"
-expect "carries no good signature by a key in vtium/keys/ssh/allowed_signers" "a key allowed for another namespace alone is refused" vtium
+expect "carries no good signature by a key in vtium/allowed_signers" "a key allowed for another namespace alone is refused" vtium
 git reset -q --hard HEAD~1
 
-# A recipe that builds from a tag carries the file of keys that may sign it.
-git rm -q -r vtium/keys
+# A recipe that builds from a tag carries the file of keys that may sign it,
+# and lists it in its source with its SHA-256, since prepare() reads it from
+# $srcdir.
+git rm -q vtium/allowed_signers
 git commit -q -m "drop the allowed signers"
-expect "holds no vtium/keys/ssh/allowed_signers" "a recipe without its allowed signers is refused" vtium
+expect "holds no vtium/allowed_signers" "a recipe without its allowed signers is refused" vtium
+git reset -q --hard HEAD~1
+sed -i "s/'allowed_signers')/'signers::allowed_signers')/" vtium/PKGBUILD
+(cd vtium && makepkg --printsrcinfo >.SRCINFO)
+git commit -q -am "the source names the allowed signers otherwise"
+expect "its source does not list allowed_signers" "a recipe whose source does not list allowed_signers is refused" vtium
+git reset -q --hard HEAD~1
+echo "# a line the sum does not cover" >>vtium/allowed_signers
+git commit -q -am "allowed signers that differ from their sum"
+expect "which is not the SHA-256 of vtium/allowed_signers" "allowed signers whose SHA-256 differs from the source's is refused" vtium
 git reset -q --hard HEAD~1
 
 # makepkg reads ?signed as a request for a PGP check, which an SSH-signed
@@ -135,6 +186,38 @@ git add vtium/extra.vtfrit
 git commit -q -m "a frit only one twin holds"
 expect "vtium holds extra.vtfrit and vtium-git does not" "a file only the twin holds is refused" vtium-git
 expect "vtium holds extra.vtfrit and vtium-git does not" "a file only this recipe holds is refused" vtium
+git reset -q --hard HEAD~1
+
+# aur-publish refuses a commit the AUR's hook refuses: a subdirectory but
+# keys/ and LICENSES/, keys/ holding anything but pgp/, and keys/pgp/
+# holding anything but .asc files.
+mkdir -p vtium-git/keys/extra
+echo "not a key" >vtium-git/keys/extra/note
+git add vtium-git/keys
+git commit -q -m "keys/ holds a directory but pgp/"
+expect "the AUR refuses a commit whose keys/ holds anything but pgp/" "a commit whose keys/ holds anything but pgp/ is refused" vtium-git
+git reset -q --hard HEAD~1
+mkdir -p vtium-git/keys/pgp
+echo "not a key" >vtium-git/keys/pgp/note.txt
+git add vtium-git/keys
+git commit -q -m "keys/pgp/ holds a file but a .asc file"
+expect "the AUR refuses a commit whose keys/pgp/ holds anything but .asc files" "a commit whose keys/pgp/ holds a file but a .asc file is refused" vtium-git
+git reset -q --hard HEAD~1
+for d in vtium vtium-git; do
+	mkdir -p "$d/docs"
+	echo "a page" >"$d/docs/page"
+done
+git add vtium/docs vtium-git/docs
+git commit -q -m "a subdirectory in both twins"
+expect "the AUR refuses a commit with a subdirectory but keys/ and LICENSES/" "a commit with a subdirectory but keys/ is refused" vtium-git
+git reset -q --hard HEAD~1
+# The history aur-publish pushes leaves keys/ssh/ out of each commit, so a
+# recipe that holds keys/ssh/ now would reach the AUR without it.
+mkdir -p vtium-git/keys/ssh
+cp vtium-git/LICENSE vtium-git/keys/ssh/allowed_signers
+git add vtium-git/keys
+git commit -q -m "keys/ssh/ in the recipe"
+expect "does not hold the files of vtium-git as they are committed" "a recipe that holds keys/ssh/ now is refused" vtium-git
 git reset -q --hard HEAD~1
 
 # What is pushed is what is committed, and .SRCINFO follows the PKGBUILD.

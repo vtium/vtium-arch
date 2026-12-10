@@ -49,9 +49,19 @@ tag=v0.0.1-test
 # scratch source, with the scratch signer as its allowed signer.
 cp -R "$here/vtium-terminfo" "$tmp/recipe"
 rm -rf "$tmp/recipe/src" "$tmp/recipe/vtium"
-printf 'test@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >"$tmp/recipe/keys/ssh/allowed_signers"
 sed -i -e "s|^_tag=.*|_tag=$tag|" \
 	-e "s|git+https://github.com/vtium/vtium.git#tag=|git+file://$tmp/src#tag=|" "$tmp/recipe/PKGBUILD"
+# signers NAMESPACE writes the recipe's allowed_signers, naming the scratch
+# signer's key for NAMESPACE, and gives the PKGBUILD the file's new SHA-256,
+# which makepkg checks.
+signers() {
+	local old new
+	old=$(sha256sum "$tmp/recipe/allowed_signers" | cut -d' ' -f1)
+	printf 'test@example.com namespaces="%s" %s\n' "$1" "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >"$tmp/recipe/allowed_signers"
+	new=$(sha256sum "$tmp/recipe/allowed_signers" | cut -d' ' -f1)
+	sed -i "s/$old/$new/" "$tmp/recipe/PKGBUILD"
+}
+signers git
 
 # expect WANT CASE: runs makepkg --nobuild --nodeps on the recipe, which
 # fetches the tag and runs prepare(), and checks that it passes (WANT is
@@ -89,7 +99,7 @@ git -C "$tmp/src" -c gpg.format=ssh -c user.signingkey="$tmp/signer" tag -s -m "
 expect pass "prepare() passes a tag signed by the allowed signer"
 
 # The key is allowed for the namespace git alone.
-sed -i 's/namespaces="git"/namespaces="file"/' "$tmp/recipe/keys/ssh/allowed_signers"
+signers file
 expect 'is not permitted for use in signature namespace "git"' "prepare() refuses a key the allowed signers name for another namespace"
 
 # Every release recipe, one whose PKGBUILD sets _tag, defines the same
@@ -110,7 +120,7 @@ want=$(fn vtium-terminfo _check_signature || true)
 for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
 	[ "$(fn "$r" _check_signature)" = "$want" ] && ok "$r defines the same _check_signature" ||
 		fail "$r defines the same _check_signature" "it differs from vtium-terminfo's"
-	cmp -s "$here/$r/keys/ssh/allowed_signers" "$here/vtium-terminfo/keys/ssh/allowed_signers" &&
+	cmp -s "$here/$r/allowed_signers" "$here/vtium-terminfo/allowed_signers" &&
 		ok "$r carries the same allowed signers" || fail "$r carries the same allowed signers" "they differ from vtium-terminfo's"
 	[ "$(first "$r")" = _check_signature ] && ok "$r's prepare() runs _check_signature first" ||
 		fail "$r's prepare() runs _check_signature first" "its first command is '$(first "$r")'"

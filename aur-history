@@ -1,0 +1,90 @@
+#!/bin/bash
+# Prints the commit at the tip of the history that aur-publish pushes for
+# one package directory of this repository, writing the commits it needs.
+#
+#   ./aur-history DIR
+#
+# The history starts as DIR's own history, split out with git subtree split
+# --prefix DIR HEAD, so each push carries on from the last. From 4250b3c to
+# the commit that moved it beside the PKGBUILD, each release recipe held its
+# allowed signers in keys/ssh/, and the AUR refuses a commit whose keys/
+# holds anything but pgp/. So aur-history writes each commit of the split
+# that holds keys/ssh/ again, with the same author, committer, dates and
+# message, and a tree without keys/ssh/. It writes each commit after one it
+# wrote again, so that each has its new parent.
+#
+# A commit the split shares with the AUR's history holds no keys/ssh/, since
+# the AUR took it, and no parent that aur-history wrote, so it stays the
+# same commit. A push therefore stays a fast-forward of what the AUR holds.
+# The new commits depend on nothing but the split's, so every run, on any
+# machine, writes the same ones, and ci/publish-aur compares this history,
+# not the split, with the AUR's master.
+#
+# aur-publish checks that the last commit holds DIR's tree as committed, so
+# keys/ssh/ in DIR now is refused rather than left out of the AUR.
+set -euo pipefail
+
+die() {
+	printf 'aur-history: %s\n' "$*" >&2
+	exit 1
+}
+[ $# = 1 ] || die "usage: ./aur-history DIR"
+top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$top"
+dir=${1%/}
+[ -f "$dir/PKGBUILD" ] || die "$dir has no PKGBUILD"
+
+split=$(git subtree split --prefix "$dir" HEAD 2>/dev/null) || die "git subtree split --prefix $dir failed"
+
+# without_ssh TREE prints TREE without keys/ssh/, and without keys/ when
+# nothing else is in it.
+without_ssh() {
+	local keys
+	keys=$({ git ls-tree -z "$1:keys" | grep -zv $'\tssh$' || true; } | git mktree -z)
+	{
+		git ls-tree -z "$1" | grep -zv $'\tkeys$' || true
+		[ "$keys" = "$(git hash-object -t tree /dev/null)" ] || printf '040000 tree %s\tkeys\0' "$keys"
+	} | git mktree -z
+}
+
+# rewrite COMMIT TREE PARENT... writes COMMIT again with TREE and the
+# PARENTs, keeping every other header and the message byte for byte, apart
+# from a signature, which the new commit cannot carry.
+rewrite() {
+	local commit=$1 tree=$2
+	shift 2
+	git cat-file commit "$commit" | perl -e '
+		my ($tree, @parents) = @ARGV;
+		local $/;
+		my ($head, $message) = split /\n\n/, <STDIN>, 2;
+		my @out = ("tree $tree", map { "parent $_" } @parents);
+		my $sig = 0;
+		for (split /\n/, $head) {
+			next if $sig && /^ /;
+			$sig = /^gpgsig(-sha256)? /;
+			push @out, $_ unless $sig || /^(tree|parent) /;
+		}
+		print join("\n", @out), "\n\n", $message // "";
+	' "$tree" "$@" | git hash-object -t commit -w --stdin
+}
+
+declare -A new=()
+while read -r c parents; do
+	tree=$(git rev-parse "$c^{tree}")
+	if git cat-file -e "$c:keys/ssh" 2>/dev/null; then
+		tree=$(without_ssh "$c")
+	fi
+	changed=
+	[ "$tree" = "$(git rev-parse "$c^{tree}")" ] || changed=1
+	mapped=()
+	for p in $parents; do
+		mapped+=("${new[$p]}")
+		[ "${new[$p]}" = "$p" ] || changed=1
+	done
+	if [ -n "$changed" ]; then
+		new[$c]=$(rewrite "$c" "$tree" "${mapped[@]}")
+	else
+		new[$c]=$c
+	fi
+done < <(git rev-list --reverse --topo-order --parents "$split")
+echo "${new[$split]}"

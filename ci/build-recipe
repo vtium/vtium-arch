@@ -11,7 +11,7 @@
 # repository that DIR depends on, since no pacman repository carries them:
 # vtium depends on vtium-terminfo, and vtium-git on vtium-terminfo-git. A
 # release recipe checks its tag's signature against its own
-# keys/ssh/allowed_signers, so the build imports no key.
+# allowed_signers, so the build imports no key.
 #
 # namcap's errors fail the build, apart from those that ci/DIR/.namcap-allow
 # accepts: one extended regular expression to a line, with a comment above
