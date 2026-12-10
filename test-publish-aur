@@ -137,7 +137,7 @@ run
 
 # vtium-full is held back while vtium-fonts, which it depends on, cannot
 # reach the AUR, and the run fails.
-aur same same same same diverged empty empty empty empty behind
+aur same same same same diverged empty empty empty empty empty
 run
 [ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-full back, because it depends on vtium-fonts (diverged)" &&
 	ok "vtium-full is held back while vtium-fonts cannot follow, and the run fails" ||
