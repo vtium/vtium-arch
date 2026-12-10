@@ -44,7 +44,7 @@ git commit -q --allow-empty -m "the publish-aur under test"
 
 # aur KIND...: stand-in AUR repositories, one KIND for each recipe in the
 # order of recipes below, replacing those of the last call.
-recipes=(vtium vtium-git vtium-terminfo vtium-terminfo-git vtium-fonts vtium-minspec vtium-minspec-git vtium-minspec-gpu vtium-minspec-gpu-git)
+recipes=(vtium vtium-git vtium-terminfo vtium-terminfo-git vtium-fonts vtium-minspec vtium-minspec-git vtium-minspec-gpu vtium-minspec-gpu-git vtium-full)
 aur() {
 	local i d kind history first
 	rm -rf "${tmp:?}/aur"
@@ -79,15 +79,15 @@ run() {
 has() { grep -qF -- "$1" <<<"$out"; }
 pushes() { grep -oE 'git push ssh://aur@aur.archlinux.org/[a-z-]+\.git' <<<"$out" | sed 's|.*/||; s|\.git$||' | tr '\n' ' '; }
 
-# The first publish, as the AUR stands today: vtium and vtium-git exist in
-# the old layout, and nothing else does.
-#   vtium vtium-git terminfo terminfo-git fonts minspec x4
-aur behind behind empty empty empty empty empty empty empty
+# The first publish, as the AUR stood before #36: vtium and vtium-git exist
+# in the old layout, and nothing else does.
+#   vtium vtium-git terminfo terminfo-git fonts minspec x4 full
+aur behind behind empty empty empty empty empty empty empty empty
 run
 [ "$code" = 0 ] && ok "the first publish passes" || fail "the first publish passes" "exit $code: $out"
-[ "$(pushes)" = "vtium vtium-git vtium-fonts vtium-terminfo vtium-terminfo-git " ] &&
-	ok "the first publish pushes the consoles, then vtium-fonts and the terminfo recipes" ||
-	fail "the first publish pushes the consoles, then vtium-fonts and the terminfo recipes" "the pushes go in the order $(pushes)"
+[ "$(pushes)" = "vtium vtium-git vtium-fonts vtium-terminfo vtium-terminfo-git vtium-full " ] &&
+	ok "the first publish pushes the consoles, then vtium-fonts and the terminfo recipes, then vtium-full" ||
+	fail "the first publish pushes the consoles, then vtium-fonts and the terminfo recipes, then vtium-full" "the pushes go in the order $(pushes)"
 has "publish-aur: vtium-terminfo has no AUR repository yet, and its first push creates it." &&
 	ok "a recipe with no AUR repository is created" || fail "a recipe with no AUR repository is created" "$out"
 for d in vtium-minspec vtium-minspec-git vtium-minspec-gpu vtium-minspec-gpu-git; do
@@ -99,7 +99,7 @@ done
 # vtium-fonts and vtium-terminfo hold their history from before keys/ssh/,
 # and the -git recipes are up to date. The history each release recipe
 # pushes leaves keys/ssh/ out and is a fast-forward of what the AUR holds.
-aur before-ssh same before-ssh same before-ssh empty empty empty empty
+aur before-ssh same before-ssh same before-ssh empty empty empty empty same
 run
 [ "$code" = 0 ] && [ "$(pushes)" = "vtium vtium-fonts vtium-terminfo " ] && has "publish-aur: vtium moves on the AUR from" &&
 	! has "::warning::" &&
@@ -107,29 +107,45 @@ run
 	fail "a release recipe whose AUR history predates keys/ssh/ moves on as a fast-forward" "exit $code, pushes $(pushes): $out"
 
 # Up to date everywhere: nothing to push.
-aur same same same same same empty empty empty empty
+aur same same same same same empty empty empty empty same
 run
 [ "$code" = 0 ] && [ -z "$(pushes)" ] && has "publish-aur: vtium is up to date on the AUR" &&
 	ok "an up-to-date AUR gets no push" || fail "an up-to-date AUR gets no push" "exit $code, pushes $(pushes)"
 
 # A recipe whose AUR history differs, with nothing depending on it, is
 # skipped with a warning, and the run passes.
-aur same behind same same diverged empty empty empty empty
+aur same behind same same diverged empty empty empty empty same
 run
 [ "$code" = 0 ] && [ "$(pushes)" = "vtium-git " ] && has "::warning::The AUR repository vtium-fonts holds commits" &&
 	ok "a diverged recipe is skipped with a warning while the others go" || fail "a diverged recipe is skipped with a warning while the others go" "exit $code, pushes $(pushes): $out"
 
 # A console whose terminfo recipe cannot follow it is held back, and the run
 # fails.
-aur same behind same diverged same empty empty empty empty
+aur same behind same diverged same empty empty empty empty same
 run
 [ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-git back, because it depends on vtium-terminfo-git (diverged)" &&
 	ok "a console whose terminfo recipe cannot follow is held back, and the run fails" ||
 	fail "a console whose terminfo recipe cannot follow is held back, and the run fails" "exit $code, pushes $(pushes): $out"
 
+# vtium-full, new on the AUR while vtium and vtium-fonts are up to date
+# there, is created alone.
+aur same same same same same empty empty empty empty empty
+run
+[ "$code" = 0 ] && [ "$(pushes)" = "vtium-full " ] && has "publish-aur: vtium-full has no AUR repository yet, and its first push creates it." &&
+	ok "vtium-full is created on the AUR once vtium and vtium-fonts are there" ||
+	fail "vtium-full is created on the AUR once vtium and vtium-fonts are there" "exit $code, pushes $(pushes): $out"
+
+# vtium-full is held back while vtium-fonts, which it depends on, cannot
+# reach the AUR, and the run fails.
+aur same same same same diverged empty empty empty empty behind
+run
+[ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-full back, because it depends on vtium-fonts (diverged)" &&
+	ok "vtium-full is held back while vtium-fonts cannot follow, and the run fails" ||
+	fail "vtium-full is held back while vtium-fonts cannot follow, and the run fails" "exit $code, pushes $(pushes): $out"
+
 # A terminfo push that fails after its console went fails the run, naming
 # the gap. aur-publish refuses a recipe with a change that is not committed.
-aur same behind same behind same empty empty empty empty
+aur same behind same behind same empty empty empty empty same
 echo "# not committed" >>vtium-terminfo-git/PKGBUILD
 run
 git checkout -q vtium-terminfo-git/PKGBUILD
@@ -138,7 +154,7 @@ git checkout -q vtium-terminfo-git/PKGBUILD
 	fail "a console that went without its terminfo recipe fails the run" "exit $code, pushes $(pushes): $out"
 
 # Without --dry-run, a run that has something to push needs the key.
-aur behind same same same same empty empty empty empty
+aur behind same same same same empty empty empty empty same
 code=0
 err=$(PUBLISH_AUR_REMOTE="file://$tmp/aur/%s.git" ci/publish-aur 2>&1) || code=$?
 [ "$code" != 0 ] && grep -qF "AUR_SSH_KEY is unset or empty" <<<"$err" &&
