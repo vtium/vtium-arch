@@ -74,7 +74,7 @@ To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the w
 
 ## Publishing and testing by hand
 
-`aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own.
+`aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own. Publish `vtium-full` after `vtium` and `vtium-fonts`, so that the AUR never offers it before the packages it depends on.
 
 ```sh
 ./aur-publish --dry-run vtium-git   # runs every check and prints the push
