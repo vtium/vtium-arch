@@ -26,7 +26,7 @@ fail() {
 	fails=$((fails + 1))
 }
 
-release_recipes=(vtium vtium-fonts vtium-minspec vtium-minspec-gpu vtium-terminfo)
+release_recipes=(vtium vtium-fonts vtium-full vtium-minspec vtium-minspec-gpu vtium-terminfo)
 git_recipes=(vtium-git vtium-minspec-git vtium-minspec-gpu-git vtium-terminfo-git)
 
 # The clone, with the working copy's bump-release committed in it, so a
@@ -132,7 +132,7 @@ unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
 unchanged "a draft release changes nothing" "$(run "$tmp/draft.json")"
 
-# A newer pre-release moves all five release recipes and the README.
+# A newer pre-release moves all six release recipes and the README.
 # A version no real release reaches, so it stays newer than whatever the
 # recipes build after each real bump.
 new=v9.0.0-alpha.1 new_pkgver=9.0.0alpha.1
@@ -152,6 +152,16 @@ for r in "${release_recipes[@]}"; do
 	[ "$got" = "$new $new_pkgver 1" ] && ok "$r builds $new as $new_pkgver-1" || fail "$r builds $new as $new_pkgver-1" "it reads _tag, pkgver, pkgrel: $got"
 	srcinfo=$(cd "$r" && makepkg --printsrcinfo)
 	[ "$srcinfo" = "$(cat "$r/.SRCINFO")" ] && ok "$r/.SRCINFO is what makepkg --printsrcinfo prints" || fail "$r/.SRCINFO" "it is not what makepkg --printsrcinfo prints"
+	# The metapackage vtium-full builds nothing from the tag. It moves with
+	# the others, and asks for vtium and vtium-fonts at least at the new
+	# version, the release it carries.
+	if [ "$r" = vtium-full ]; then
+		deps=$(sed -n 's/^\tdepends = //p' "$r/.SRCINFO" | tr '\n' ' ')
+		[ "$deps" = "vtium>=$new_pkgver vtium-fonts>=$new_pkgver " ] &&
+			ok "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver" ||
+			fail "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver" "its depends read: $deps"
+		continue
+	fi
 	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#tag=$new" "$r/.SRCINFO" &&
 		ok "$r/.SRCINFO builds from the tag $new" || fail "$r/.SRCINFO builds from the tag $new" "no such source line"
 	grep -q "^pkgrel=" "$r/PKGBUILD" || fail "$r keeps its pkgrel line" "it has none"
@@ -177,7 +187,7 @@ grep '^| `vtium/` |' README.md | grep -qF "the tag \`$new\`" &&
 	ok "the README's table names $new" || fail "the README's table names $new" "$(grep -F '| `vtium/` |' README.md)"
 changed=$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')
 want_changed=$(for r in "${release_recipes[@]}" "${git_recipes[@]}"; do printf '%s/.SRCINFO\n%s/PKGBUILD\n' "$r" "$r"; done | { cat; echo README.md; } | sort | tr '\n' ' ')
-[ "$changed" = "$want_changed" ] && ok "the bump changes the nine recipes and the README alone" || fail "the bump changes the nine recipes and the README alone" "it changed: $changed"
+[ "$changed" = "$want_changed" ] && ok "the bump changes the ten recipes and the README alone" || fail "the bump changes the ten recipes and the README alone" "it changed: $changed"
 for r in "${git_recipes[@]}"; do
 	lines=$(git diff --numstat -- "$r/PKGBUILD" | awk '{ print $1 " " $2 }')
 	[ "$lines" = "1 1" ] || [ "$lines" = "2 2" ] && ok "the bump changes only the pkgver and pkgrel of $r/PKGBUILD" ||

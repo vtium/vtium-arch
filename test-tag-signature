@@ -7,9 +7,11 @@
 #
 # It runs vtium-terminfo's prepare() through makepkg --nobuild on a copy of
 # the working copy's recipe, so a change to the recipe is tested before it
-# is committed. It then checks that every release recipe defines the same
-# _check_signature and carries the same allowed signers, and that each
-# recipe's prepare() runs _check_signature first.
+# is committed. It then checks that every release recipe that builds from
+# the tag defines the same _check_signature and carries the same allowed
+# signers, and that each recipe's prepare() runs _check_signature first. A
+# release recipe that builds nothing from the tag, the metapackage
+# vtium-full, has no source at all, and so no tag to check.
 #
 # git reads no configuration of the user's (GIT_CONFIG_GLOBAL=/dev/null), so
 # no tag here is signed with the user's key. The scratch keys have no
@@ -104,7 +106,9 @@ expect 'is not permitted for use in signature namespace "git"' "prepare() refuse
 
 # Every release recipe, one whose PKGBUILD sets _tag, defines the same
 # _check_signature as vtium-terminfo, carries the same allowed signers, and
-# runs _check_signature first in prepare(). Every -git twin runs it first
+# runs _check_signature first in prepare(), unless its .SRCINFO lists no
+# source at all, as the metapackage vtium-full's does: such a recipe
+# fetches nothing, so it has no tag to check. Every -git twin runs it first
 # too, from the steps it shares with its release recipe, and defines it to
 # check nothing.
 fn() {
@@ -118,6 +122,12 @@ first() { fn "$1" prepare | sed -n '3{s/^[[:space:]]*//;s/;$//;p}'; }
 want=$(fn vtium-terminfo _check_signature || true)
 [ -n "$want" ] && ok "vtium-terminfo defines _check_signature" || fail "vtium-terminfo defines _check_signature" "it does not"
 for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
+	if ! grep -q '^[[:space:]]*source = ' "$here/$r/.SRCINFO"; then
+		! grep -qE '^[[:space:]]*source(_[a-z0-9_]+)? = ' "$here/$r/.SRCINFO" && [ ! -e "$here/$r/allowed_signers" ] &&
+			ok "$r fetches nothing, so it has no tag to check" ||
+			fail "$r fetches nothing, so it has no tag to check" "it lists an architecture's source or carries allowed_signers"
+		continue
+	fi
 	[ "$(fn "$r" _check_signature)" = "$want" ] && ok "$r defines the same _check_signature" ||
 		fail "$r defines the same _check_signature" "it differs from vtium-terminfo's"
 	cmp -s "$here/$r/allowed_signers" "$here/vtium-terminfo/allowed_signers" &&

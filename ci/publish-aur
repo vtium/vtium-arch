@@ -29,7 +29,9 @@
 # built it, so the new vtium must give up the name vtium-terminfo before the
 # vtium-terminfo repository can take it, and the same holds for vtium-git
 # and vtium-terminfo-git. A console's push would therefore drop its terminfo
-# package from the AUR until the terminfo recipe follows. publish-aur pushes
+# package from the AUR until the terminfo recipe follows. The metapackage
+# vtium-full goes last, after vtium and vtium-fonts, which it depends on, so
+# the AUR never offers it before the packages it names. publish-aur pushes
 # no recipe whose dependencies in this repository (vtium's on vtium-terminfo,
 # for one) are neither up to date on the AUR nor about to be pushed in this
 # run, and it fails the run when a recipe reached the AUR but one of those
@@ -76,9 +78,11 @@ while read -r d; do
 done <ci/unpublished
 
 # Every recipe, the consoles first, then vtium-fonts and the terminfo
-# recipes.
+# recipes, then vtium-full.
 mapfile -t order < <(for f in */PKGBUILD; do echo "${f%/PKGBUILD}"; done | LC_ALL=C sort |
-	awk '/^vtium-fonts$|-terminfo(-git)?$/ { last[++n] = $0; next } { print } END { for (i = 1; i <= n; i++) print last[i] }')
+	awk '/^vtium-full$/ { meta[++m] = $0; next }
+		/^vtium-fonts$|-terminfo(-git)?$/ { last[++n] = $0; next } { print }
+		END { for (i = 1; i <= n; i++) print last[i]; for (i = 1; i <= m; i++) print meta[i] }')
 
 # The recipes of this repository that DIR's packages depend on.
 local_deps() {
