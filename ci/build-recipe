@@ -9,9 +9,9 @@
 #
 # Before it builds DIR, it builds and installs each recipe of this
 # repository that DIR depends on, since no pacman repository carries them:
-# vtium depends on vtium-terminfo, and vtium-git on vtium-terminfo-git. It
-# imports each recipe's keys/pgp/*.asc into the user's keyring, so that
-# makepkg can check the signature of a release's tag.
+# vtium depends on vtium-terminfo, and vtium-git on vtium-terminfo-git. A
+# release recipe checks its tag's signature against its own
+# keys/ssh/allowed_signers, so the build imports no key.
 #
 # namcap's errors fail the build, apart from those that ci/DIR/.namcap-allow
 # accepts: one extended regular expression to a line, with a comment above
@@ -30,14 +30,6 @@ cd "$top"
 dir=${1%/}
 [ -f "$dir/PKGBUILD" ] || die "$dir has no PKGBUILD"
 
-import_keys() {
-	local k
-	for k in "$1"/keys/pgp/*.asc; do
-		[ -f "$k" ] || continue
-		gpg --batch --quiet --import "$k"
-	done
-}
-
 # The recipes of this repository that DIR's packages depend on.
 local_deps() {
 	local d
@@ -54,7 +46,6 @@ install_recipe() {
 	installed[$d]=1
 	for dep in $(local_deps "$d"); do install_recipe "$dep"; done
 	echo "::group::build and install $d, which ${dir} depends on"
-	import_keys "$d"
 	(cd "$d" && makepkg -si --noconfirm)
 	echo "::endgroup::"
 }
@@ -63,7 +54,6 @@ installed[$dir]=1
 for dep in $(local_deps "$dir"); do install_recipe "$dep"; done
 
 echo "::group::build $dir"
-import_keys "$dir"
 (cd "$dir" && makepkg -sf --noconfirm)
 echo "::endgroup::"
 

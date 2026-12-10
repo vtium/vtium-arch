@@ -1,0 +1,129 @@
+#!/bin/bash
+# Tests the check each release recipe's prepare() makes on its tag's SSH
+# signature, with scratch SSH keys and a scratch source repository, and
+# builds nothing.
+#
+#   ./test-tag-signature
+#
+# It runs vtium-terminfo's prepare() through makepkg --nobuild on a copy of
+# the working copy's recipe, so a change to the recipe is tested before it
+# is committed. It then checks that every release recipe defines the same
+# _check_signature and carries the same allowed signers, and that each
+# recipe's prepare() runs _check_signature first.
+#
+# git reads no configuration of the user's (GIT_CONFIG_GLOBAL=/dev/null), so
+# no tag here is signed with the user's key. The scratch keys have no
+# passphrase, so no passphrase prompt ever opens.
+#
+# Each static case reads "CONDITION && ok || fail": ok only prints, so fail
+# runs exactly when CONDITION fails.
+# shellcheck disable=SC2015
+set -euo pipefail
+
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+unset VTIUM_GIT_URL VTIUM_GIT_BRANCH VTIUM_FEATURES
+
+fails=0
+ok() { echo "ok   $1"; }
+fail() {
+	echo "FAIL $1: $2"
+	fails=$((fails + 1))
+}
+
+# Two scratch SSH keys with no passphrase: the one the recipe's allowed
+# signers name, and another.
+for name in signer other; do
+	ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$tmp/$name"
+done
+# The scratch source, with one commit to tag.
+git init -q -b main "$tmp/src"
+git -C "$tmp/src" commit -q --allow-empty -m "a commit to tag"
+tag=v0.0.1-test
+
+# The recipe under test: the working copy's vtium-terminfo, pointed at the
+# scratch source, with the scratch signer as its allowed signer.
+cp -R "$here/vtium-terminfo" "$tmp/recipe"
+rm -rf "$tmp/recipe/src" "$tmp/recipe/vtium"
+printf 'test@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >"$tmp/recipe/keys/ssh/allowed_signers"
+sed -i -e "s|^_tag=.*|_tag=$tag|" \
+	-e "s|git+https://github.com/vtium/vtium.git#tag=|git+file://$tmp/src#tag=|" "$tmp/recipe/PKGBUILD"
+
+# expect WANT CASE: runs makepkg --nobuild --nodeps on the recipe, which
+# fetches the tag and runs prepare(), and checks that it passes (WANT is
+# "pass") or fails with WANT in its output. Each run starts from an empty
+# source cache and build directory.
+expect() {
+	local want=$1 case=$2 out code=0
+	rm -rf "$tmp/srcdest" "$tmp/build"
+	mkdir "$tmp/srcdest" "$tmp/build"
+	out=$(cd "$tmp/recipe" && SRCDEST=$tmp/srcdest BUILDDIR=$tmp/build PKGDEST=$tmp/build \
+		makepkg --nobuild --nodeps --noconfirm 2>&1) || code=$?
+	if [ "$want" = pass ]; then
+		if [ "$code" = 0 ] && grep -qF 'Good "git" signature for test@example.com' <<<"$out"; then ok "$case"; return; fi
+	elif [ "$code" != 0 ] && grep -qF -- "$want" <<<"$out" && grep -qF 'A failure occurred in prepare()' <<<"$out"; then
+		ok "$case"
+		return
+	fi
+	fail "$case" "wanted ${want@Q}, got exit $code:"
+	printf '       %s\n' "${out//$'\n'/$'\n'       }"
+}
+
+git -C "$tmp/src" tag "$tag"
+expect "The tag $tag carries no SSH signature" "prepare() refuses a lightweight tag"
+git -C "$tmp/src" tag -d "$tag" >/dev/null
+
+git -C "$tmp/src" tag -a -m "unsigned" "$tag"
+expect "The tag $tag carries no SSH signature" "prepare() refuses an unsigned tag"
+git -C "$tmp/src" tag -d "$tag" >/dev/null
+
+git -C "$tmp/src" -c gpg.format=ssh -c user.signingkey="$tmp/other" tag -s -m "signed by another key" "$tag"
+expect "No principal matched" "prepare() refuses a tag signed by a key the allowed signers do not name"
+git -C "$tmp/src" tag -d "$tag" >/dev/null
+
+git -C "$tmp/src" -c gpg.format=ssh -c user.signingkey="$tmp/signer" tag -s -m "signed by the allowed signer" "$tag"
+expect pass "prepare() passes a tag signed by the allowed signer"
+
+# The key is allowed for the namespace git alone.
+sed -i 's/namespaces="git"/namespaces="file"/' "$tmp/recipe/keys/ssh/allowed_signers"
+expect 'is not permitted for use in signature namespace "git"' "prepare() refuses a key the allowed signers name for another namespace"
+
+# Every release recipe, one whose PKGBUILD sets _tag, defines the same
+# _check_signature as vtium-terminfo, carries the same allowed signers, and
+# runs _check_signature first in prepare(). Every -git twin runs it first
+# too, from the steps it shares with its release recipe, and defines it to
+# check nothing.
+fn() {
+	(
+		# shellcheck disable=SC1090,SC1091 # the recipe under test
+		source "$here/$1/PKGBUILD"
+		declare -f "$2"
+	)
+}
+first() { fn "$1" prepare | sed -n '3{s/^[[:space:]]*//;s/;$//;p}'; }
+want=$(fn vtium-terminfo _check_signature || true)
+[ -n "$want" ] && ok "vtium-terminfo defines _check_signature" || fail "vtium-terminfo defines _check_signature" "it does not"
+for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
+	[ "$(fn "$r" _check_signature)" = "$want" ] && ok "$r defines the same _check_signature" ||
+		fail "$r defines the same _check_signature" "it differs from vtium-terminfo's"
+	cmp -s "$here/$r/keys/ssh/allowed_signers" "$here/vtium-terminfo/keys/ssh/allowed_signers" &&
+		ok "$r carries the same allowed signers" || fail "$r carries the same allowed signers" "they differ from vtium-terminfo's"
+	[ "$(first "$r")" = _check_signature ] && ok "$r's prepare() runs _check_signature first" ||
+		fail "$r's prepare() runs _check_signature first" "its first command is '$(first "$r")'"
+	if [ -f "$here/$r-git/PKGBUILD" ] && [ "$r" != vtium-terminfo ]; then
+		[ "$(first "$r-git")" = _check_signature ] && ok "$r-git's prepare() runs _check_signature first" ||
+			fail "$r-git's prepare() runs _check_signature first" "its first command is '$(first "$r-git")'"
+		[ "$(fn "$r-git" _check_signature | tr -d '[:space:]')" = "_check_signature(){:}" ] &&
+			ok "$r-git's _check_signature checks nothing" || fail "$r-git's _check_signature checks nothing" "$(fn "$r-git" _check_signature)"
+	fi
+done
+if [ "$fails" = 0 ]; then
+	echo "test-tag-signature: every case passed"
+else
+	echo "test-tag-signature: $fails case(s) failed" >&2
+	exit 1
+fi

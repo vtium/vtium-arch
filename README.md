@@ -6,7 +6,7 @@ This repository is the Arch Linux packaging of [vtium](https://github.com/vtium/
 
 | Directory | What it builds | What it builds from |
 |---|---|---|
-| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU, `split` runs most of vtium without root and `session-processes` reads each console's programs' output in a process of its own, and the GPU path on by default | a release: the tag `v0.1.0-alpha.14`, checked against the maintainer's signature |
+| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU, `split` runs most of vtium without root and `session-processes` reads each console's programs' output in a process of its own, and the GPU path on by default | a release: the tag `v0.1.0-alpha.15.1`, checked against the maintainer's signature |
 | `vtium-git/` | the same console | the tip of vtium's `main` |
 | `vtium-minspec/` | vtium's smallest console, with no feature | the same release tag |
 | `vtium-minspec-git/` | the same console | the tip of `main` |
@@ -20,7 +20,7 @@ The four minspec recipes are never published on the AUR, because they are build 
 
 From 0.1.0-alpha.10 on, every console package installs vtium's own font files: Terminus, Unifont and Cullet Mono. Each console recipe downloads the font sources that vtium pins, and makepkg checks their SHA-256 before the build. The recipe then builds Cullet Mono from those sources with FontForge, so FontForge is a build dependency. vtium's tools find every font source in place, so they download nothing.
 
-The maintainer signs each release tag, and makepkg refuses to build a release recipe until the tag's signature checks out against the key in `validpgpkeys`. Each release recipe carries that key in `keys/pgp/`, so import it once with `gpg --import vtium/keys/pgp/*.asc`. A release recipe's `pkgver` is its tag without the `v` and without the hyphen before a pre-release, so `v0.1.0-alpha.6` is `0.1.0alpha.6`, which pacman sorts before `0.1.0`.
+The maintainer signs each release tag with an SSH key, and each release recipe carries its public key in `keys/ssh/allowed_signers`. The recipe's `prepare()` runs `git verify-tag` on the tag against that file alone, and stops the build unless the tag carries a good SSH signature by that key. makepkg checks only PGP signatures, so the source carries no `?signed`, and you import no key. git checks the signature with `ssh-keygen`, so `openssh` is a build dependency. A release recipe's `pkgver` is its tag without the `v` and without the hyphen before a pre-release, so `v0.1.0-alpha.6` is `0.1.0alpha.6`, which pacman sorts before `0.1.0`.
 
 ## What a console package does to your VTs
 
@@ -78,7 +78,7 @@ To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the w
 ```sh
 ./aur-publish --dry-run vtium-git   # runs every check and prints the push
 ./aur-publish vtium-git             # pushes
-./test-aur-publish && ./test-install-messages && ./test-bump-release && ./test-publish-aur
+./test-aur-publish && ./test-tag-signature && ./test-install-messages && ./test-bump-release && ./test-publish-aur
 ```
 
 Before you commit a change to a `PKGBUILD`, make its `.SRCINFO` again with the build variables unset: `env -u VTIUM_GIT_URL -u VTIUM_GIT_BRANCH -u VTIUM_FEATURES makepkg --printsrcinfo > .SRCINFO`.

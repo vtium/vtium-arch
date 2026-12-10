@@ -99,8 +99,10 @@ jobs:
           echo "Server = https://archive.archlinux.org/repos/$ARCH_ARCHIVE_DATE/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
           grep -q '^DisableDownloadTimeout' /etc/pacman.conf || sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
 
+      # aur-publish checks each release tag's SSH signature with ssh-keygen,
+      # from openssh, and test-aur-publish makes SSH keys with it.
       - name: Install the tools
-        run: pacman -Syu --noconfirm --needed git jq
+        run: pacman -Syu --noconfirm --needed git jq openssh
 
       # aur-publish splits each recipe's history out of the repository, and
       # the test scripts clone it, so the checkout carries the whole history.
@@ -132,6 +134,9 @@ jobs:
 
       - name: test-aur-publish
         run: sudo -u builder ./test-aur-publish
+
+      - name: test-tag-signature
+        run: sudo -u builder ./test-tag-signature
 
       - name: test-install-messages
         run: sudo -u builder ./test-install-messages

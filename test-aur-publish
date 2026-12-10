@@ -1,24 +1,18 @@
 #!/bin/bash
 # Tests aur-publish's refusals and its signature check in a scratch clone of
-# this repository, with a scratch source repository and scratch keys, and
-# pushes nothing: every case runs aur-publish --dry-run.
+# this repository, with a scratch source repository and scratch SSH keys,
+# and pushes nothing: every case runs aur-publish --dry-run.
 #
 #   ./test-aur-publish
 #
 # git reads no configuration of the user's (GIT_CONFIG_GLOBAL=/dev/null), so
-# no commit or tag here is signed with the user's key, and gpg runs in a
-# keyring of the test's own whose keys have no passphrase and whose agent
-# asks for none, so no passphrase prompt ever opens.
+# no commit or tag here is signed with the user's key. The scratch keys have
+# no passphrase, so no passphrase prompt ever opens.
 set -euo pipefail
 
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 tmp=$(mktemp -d)
-keys=$tmp/gnupg
-cleanup() {
-	gpgconf --homedir "$keys" --kill all >/dev/null 2>&1 || true
-	rm -rf -- "$tmp"
-}
-trap cleanup EXIT
+trap 'rm -rf -- "$tmp"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
@@ -42,17 +36,16 @@ expect() {
 	fails=$((fails + 1))
 }
 
-# Two scratch keys with no passphrase: the one vtium's recipe names, and
-# another.
-mkdir -m 0700 "$keys"
-printf 'pinentry-mode loopback\n' >"$keys/gpg.conf"
-printf 'allow-loopback-pinentry\n' >"$keys/gpg-agent.conf"
+# Two scratch SSH keys with no passphrase: the one vtium's recipe names in
+# keys/ssh/allowed_signers, and another. stag SIGNER TAG signs TAG in the
+# scratch source with SIGNER's key, the way the maintainer's git signs a
+# release tag.
 for name in signer other; do
-	GNUPGHOME=$keys gpg --batch --quiet --passphrase '' --quick-generate-key "$name <$name@example.com>" ed25519 sign never 2>/dev/null
+	ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$tmp/$name"
 done
-fpr() { GNUPGHOME=$keys gpg --batch --with-colons --list-keys "$1@example.com" | awk -F: '$1 == "fpr" { print $10; exit }'; }
-signer=$(fpr signer)
-other=$(fpr other)
+stag() {
+	git -C "$tmp/src" -c gpg.format=ssh -c user.signingkey="$tmp/$1" tag -s -m "signed by $1" "$2"
+}
 
 # The scratch source the release recipe builds from.
 git init -q -b main "$tmp/src"
@@ -67,11 +60,12 @@ cd "$tmp/clone"
 # that reset the clone keep it.
 cp "$here/aur-publish" aur-publish
 git commit -q --allow-empty -am "the aur-publish under test"
-rm -f vtium/keys/pgp/*.asc
-GNUPGHOME=$keys gpg --batch --armor --export "$signer" >"vtium/keys/pgp/$signer.asc"
+rm -rf vtium/keys
+mkdir -p vtium/keys/ssh
+printf 'test@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$tmp/signer.pub")" >vtium/keys/ssh/allowed_signers
 sed -i -e "s|^_tag=.*|_tag=$tag|" \
-	-e "s|git+https://github.com/vtium/vtium.git#tag=|git+file://$tmp/src#tag=|" \
-	-e "s|^validpgpkeys=.*|validpgpkeys=('$signer')|" vtium/PKGBUILD
+	-e "s|git+https://github.com/vtium/vtium.git#tag=\([^\"?]*\)[^\"]*|git+file://$tmp/src#tag=\\1|" \
+	-e "/^validpgpkeys=/d" vtium/PKGBUILD
 (cd vtium && makepkg --printsrcinfo >.SRCINFO)
 git add -A vtium
 git commit -q -m "point the release recipe at the scratch source and key"
@@ -84,29 +78,35 @@ expect "a lightweight tag, which carries no signature" "a lightweight tag is ref
 git -C "$tmp/src" tag -d "$tag" >/dev/null
 
 git -C "$tmp/src" tag -a -m "unsigned" "$tag"
-expect "carries no good signature" "an unsigned tag is refused" vtium
+expect "carries no SSH signature" "an unsigned tag is refused" vtium
 git -C "$tmp/src" tag -d "$tag" >/dev/null
 
-GNUPGHOME=$keys git -C "$tmp/src" -c gpg.program=gpg tag -s -u "$other" -m "signed by another key" "$tag"
-expect "carries no good signature by a key in vtium/keys/pgp" "a tag signed by a key the recipe does not name is refused" vtium
+stag other "$tag"
+expect "carries no good signature by a key in vtium/keys/ssh/allowed_signers" "a tag signed by a key the recipe does not name is refused" vtium
 git -C "$tmp/src" tag -d "$tag" >/dev/null
 
-GNUPGHOME=$keys git -C "$tmp/src" -c gpg.program=gpg tag -s -u "$signer" -m "signed by the recipe's key" "$tag"
+stag signer "$tag"
 expect pass "a tag signed by the recipe's key passes" vtium
 
-# A key file that holds another key besides the one named: a tag that other
-# key signed verifies, but its signer is not in validpgpkeys.
-GNUPGHOME=$keys gpg --batch --armor --export "$signer" "$other" >"vtium/keys/pgp/$signer.asc"
-git commit -q -am "a key file with a second key in it"
-git -C "$tmp/src" tag -d "$tag" >/dev/null
-GNUPGHOME=$keys git -C "$tmp/src" -c gpg.program=gpg tag -s -u "$other" -m "signed by the second key" "$tag"
-expect "which is not in vtium's validpgpkeys" "a signer outside validpgpkeys is refused" vtium
+# The key names the principal for the namespace git alone, so a signature
+# that names it for another namespace does not count.
+sed -i 's/namespaces="git"/namespaces="file"/' vtium/keys/ssh/allowed_signers
+git commit -q -am "the key is allowed for another namespace"
+expect "carries no good signature by a key in vtium/keys/ssh/allowed_signers" "a key allowed for another namespace alone is refused" vtium
 git reset -q --hard HEAD~1
 
-# The key the recipe names must be in keys/pgp.
-git rm -q "vtium/keys/pgp/$signer.asc"
-git commit -q -m "drop the key file"
-expect "holds no vtium/keys/pgp/$signer.asc" "a recipe without its key file is refused" vtium
+# A recipe that builds from a tag carries the file of keys that may sign it.
+git rm -q -r vtium/keys
+git commit -q -m "drop the allowed signers"
+expect "holds no vtium/keys/ssh/allowed_signers" "a recipe without its allowed signers is refused" vtium
+git reset -q --hard HEAD~1
+
+# makepkg reads ?signed as a request for a PGP check, which an SSH-signed
+# tag fails.
+sed -i "s|#tag=\${_tag}|&?signed|" vtium/PKGBUILD
+(cd vtium && makepkg --printsrcinfo >.SRCINFO)
+git commit -q -am "ask makepkg for a PGP check"
+expect "asks makepkg for a PGP check" "a source with ?signed is refused" vtium
 git reset -q --hard HEAD~1
 
 # The steps both recipes share must stay the same.
