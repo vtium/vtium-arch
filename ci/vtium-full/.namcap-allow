@@ -1,0 +1,5 @@
+# vtium-full is a metapackage and installs no file, so it holds no license
+# file either. Its license, MIT, covers the recipe, whose LICENSE the AUR
+# repository carries beside the PKGBUILD. namcap asks a package under MIT
+# for a license file below /usr/share/licenses.
+Uncommon license identifiers such as 'MIT' require license files below /usr/share/licenses/vtium-full/
