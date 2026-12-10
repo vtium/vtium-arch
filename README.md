@@ -6,7 +6,7 @@ This repository is the Arch Linux packaging of [vtium](https://github.com/vtium/
 
 | Directory | What it builds | What it builds from |
 |---|---|---|
-| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU, `split` runs most of vtium without root and `session-processes` reads each console's programs' output in a process of its own, and the GPU path on by default | a release: the tag `v0.1.0-alpha.14`, checked against the maintainer's signature |
+| `vtium/` | the console for a desktop or laptop, with the features `images logind gpu bidi libseat filters scroll-pan split session-processes`, where `filters` draws a look's effects, `scroll-pan` scrolls faster on the CPU, `split` runs most of vtium without root and `session-processes` reads each console's programs' output in a process of its own, and the GPU path on by default | a release: the tag `v0.1.0-alpha.15`, checked against the maintainer's signature |
 | `vtium-git/` | the same console | the tip of vtium's `main` |
 | `vtium-minspec/` | vtium's smallest console, with no feature | the same release tag |
 | `vtium-minspec-git/` | the same console | the tip of `main` |
