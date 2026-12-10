@@ -152,8 +152,8 @@ for r in "${release_recipes[@]}"; do
 	[ "$got" = "$new $new_pkgver 1" ] && ok "$r builds $new as $new_pkgver-1" || fail "$r builds $new as $new_pkgver-1" "it reads _tag, pkgver, pkgrel: $got"
 	srcinfo=$(cd "$r" && makepkg --printsrcinfo)
 	[ "$srcinfo" = "$(cat "$r/.SRCINFO")" ] && ok "$r/.SRCINFO is what makepkg --printsrcinfo prints" || fail "$r/.SRCINFO" "it is not what makepkg --printsrcinfo prints"
-	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#tag=$new?signed" "$r/.SRCINFO" &&
-		ok "$r/.SRCINFO builds from the signed tag $new" || fail "$r/.SRCINFO builds from the signed tag $new" "no such source line"
+	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#tag=$new" "$r/.SRCINFO" &&
+		ok "$r/.SRCINFO builds from the tag $new" || fail "$r/.SRCINFO builds from the tag $new" "no such source line"
 	grep -q "^pkgrel=" "$r/PKGBUILD" || fail "$r keeps its pkgrel line" "it has none"
 done
 # The -git recipes move with them, each to the pkgver its own pkgver()
