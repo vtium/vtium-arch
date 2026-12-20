@@ -1,0 +1,93 @@
+#!/bin/bash
+# Check the release package pair with pacman in a clean Arch base container.
+set -euo pipefail
+die() { echo "check-binaries: $*" >&2; exit 1; }
+
+[[ $# == 1 ]] || die 'usage: ci/check-binaries PACKAGE_DIR'
+dir=$(realpath -- "$1")
+cd "$(dirname "$0")/.."
+date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
+tag=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
+[[ $tag == v* && $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || die 'unknown release or Arch archive date'
+
+packages=()
+versions=()
+mounts=()
+for name in vtium vtium-terminfo; do
+    version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' "$name/.SRCINFO")
+    arch=$(awk '$1=="arch"{print $3}' "$name/.SRCINFO")
+    pkg="$name-$version-$arch.pkg.tar.zst"
+    [[ -f $dir/$pkg && ! -L $dir/$pkg ]] || die "missing package $pkg"
+    packages+=("$pkg")
+    versions+=("$name $version")
+    mounts+=(-v "$dir/$pkg:/pkgs/$pkg:ro")
+done
+cd "$dir"
+files=(*.pkg.tar.*)
+[[ ${#files[@]} == 2 ]] || die 'unexpected package'
+# Recompute the entire manifest. A truncated list must fail even if the
+# remaining line has the right hash.
+[[ -f SHA256SUMS && ! -L SHA256SUMS ]] || die "missing checksums"
+sha256sum -- "${packages[@]}" | cmp -s - SHA256SUMS ||
+    die 'missing or incorrect package checksums'
+
+# base-20261108.0.623074, the base image from the same day as CI's builder.
+docker run --rm -i --cpus 6 "${mounts[@]}" -w /pkgs -e CHECKSUMS="$(cat SHA256SUMS)" \
+    archlinux@sha256:d4594bb2300cba11f41c2f27923eb56f63d9988909c402f9c95517d1e362c899 \
+    bash -seuo pipefail -- "$date" "$tag" "${versions[@]}" <<'CHECK'
+no_compiler() {
+    for program in gcc cc clang rustc cargo; do
+        if command -v "$program"; then
+            echo "unexpected build dependency $program" >&2
+            exit 1
+        fi
+    done
+}
+no_vt_links() {
+    local link
+    link=$(find /etc/systemd/system -type l -lname '*vtium*' -print -quit)
+    if [[ -n $link ]]; then
+        echo "unexpected VT link $link" >&2
+        exit 1
+    fi
+}
+no_compiler
+sha256sum --check --strict <<<"$CHECKSUMS"
+metadata=$(pacman -Qp ./vtium-[0-9]*.pkg.tar.zst ./vtium-terminfo-*.pkg.tar.zst)
+if [[ $metadata != "$(printf '%s\n' "$3" "$4")" ]]; then
+    echo "unexpected package names or versions in the archives" >&2
+    echo "$metadata" >&2
+    exit 1
+fi
+echo "Server = https://archive.archlinux.org/repos/$1/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
+pacman -Syu --noconfirm
+pacman -U --noconfirm ./*.pkg.tar.zst 2>&1 | tee /tmp/install.log
+grep -F 'vtium claimed no VT' /tmp/install.log
+no_compiler
+no_vt_links
+pacman -Qk vtium vtium-terminfo
+vtium --version | tee /tmp/version
+grep -Fx "vtium ${2#v}" /tmp/version
+grep -Fx "revision $2" /tmp/version
+grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' /tmp/version
+vtium check-config
+infocmp -x xterm-vtium >/dev/null
+infocmp -x vtium >/dev/null
+getent passwd vtium vtium-session vtium-image
+id -nG vtium | grep -w seat
+for unit in vtium vtium-getty vtium-seat vtium-seat-split; do
+    test -s "/usr/lib/systemd/system/$unit@.service"
+done
+test -s /etc/pam.d/vtium
+for font in /usr/share/vtium/fonts/{CulletMono-Regular.ttf,CulletMono-Bold.ttf,ter-u16n.bdf.gz,unifont_all-*.hex}; do
+    test -s "$font"
+done
+pacman -R --noconfirm vtium vtium-terminfo
+no_vt_links
+for path in /usr/bin/vtium* /usr/share/terminfo/{x/xterm-vtium,v/vtium} \
+    /usr/lib/systemd/system/vtium*@.service /etc/pam.d/vtium /usr/share/vtium/fonts/*; do
+    [[ ! -e $path && ! -L $path ]]
+done
+echo 'Arch binary installation and removal passed.'
+CHECK

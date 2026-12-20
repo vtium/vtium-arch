@@ -72,6 +72,21 @@ To move to a newer Arch, make the change in a commit of its own, so that a red b
 
 To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the watcher still opens the pull request, which then waits for the maintainer to merge it. The watcher turns off the auto-merge of a held pull request, and it leaves an open bump pull request alone when it already proposes the newest tag or carries a commit the watcher did not write, so a commit pushed onto it stays. The files that only CI reads live under `ci/`, because `aur-publish` pushes a recipe's whole directory to the AUR.
 
+## Checking the binary packages locally
+
+`yay vtium` builds the AUR recipe from source. To test a binary install, run the following commands from this checkout on x86_64 Linux. Use an ordinary user with Docker access, Git, OpenSSH, curl, GNU tar, zstd, and a GitHub CLI that supports `gh attestation verify`.
+
+```sh
+./test-binaries
+ci/build-binaries /tmp/vtium-arch-trial
+```
+
+Choose a new directory for each build. The script checks the signed upstream tag, release checksums, and GitHub attestations for the source archive, dependency list, and vendored crates. It runs the committed `vtium` and `vtium-terminfo` recipes in an offline Arch container. The recipes compile the signed Git tree and check the font sources. To reuse a local clone or downloaded files, set `VTIUM_ARCH_REPO` to the clone's absolute path or `VTIUM_ARCH_SOURCES` to a directory of release and font archives. The checks also apply to cached files.
+
+The build keeps the two unsigned packages and `SHA256SUMS` in `pkgs/`, with the input revisions and logs in the build directory. Nothing is published. After `namcap` checks the packages, a fresh Arch container installs them with pacman and removes them. The test checks that the installation needs no compiler, claims no VT, and supplies the expected version, features, configuration, units, accounts, fonts, and terminfo. Boot and live upgrade tests need a VM.
+
+To repeat the install and removal checks on the same files, run `ci/check-binaries /tmp/vtium-arch-trial/pkgs`. Use packages you built locally. The checksums detect changes between steps and carry no signature.
+
 ## Publishing and testing by hand
 
 `aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own. Publish `vtium-full` after `vtium` and `vtium-fonts`, so that the AUR never offers it before the packages it depends on.
