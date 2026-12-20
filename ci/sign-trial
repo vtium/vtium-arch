@@ -1,0 +1,24 @@
+#!/bin/bash
+# The disposable builder streams public files only. Keep stdout for tar.
+set -euo pipefail
+[[ -f /.dockerenv && $GNUPGHOME == /keys && ! -e /keys/private-keys-v1.d ]] || exit 1
+mkdir /repo
+cd /repo
+cp /pkgs/*.pkg.tar.zst .
+sha256sum --check --strict <<<"$CHECKSUMS" >&2
+gpg --batch --passphrase '' --quick-generate-key 'vtium offline test <trial@example.invalid>' ed25519 sign 1d
+key=$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1=="fpr" {print $10}')
+[[ $key =~ ^[A-F0-9]{40}$ ]]
+echo "$key" >fingerprint
+gpg --batch --export "$key" >trial.gpg
+# Build a second signed database over the same bytes without package
+# signatures. Even a valid database signature must not let those install.
+mkdir /unsigned
+ln ./*.pkg.tar.zst /unsigned
+(cd /unsigned && repo-add --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst >&2)
+for pkg in *.pkg.tar.zst; do
+    gpg --batch --local-user "$key" --detach-sign "$pkg"
+done
+repo-add --include-sigs --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst >&2
+# The local file mirror serves the signed Arch dependencies from makepkg's image.
+tar -c -C / repo unsigned -C /var/lib/pacman sync/core.db sync/extra.db -C /var/cache/pacman pkg

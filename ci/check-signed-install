@@ -1,0 +1,63 @@
+#!/bin/bash
+# Sourced by check-runtime in a disposable Arch base container.
+set -euo pipefail
+[[ -f /.dockerenv && $PWD == /pkgs && ${SIGNED:?} == true ]] || exit 1
+tar -xf - -C /tmp
+cd /tmp/repo
+sha256sum --check --strict <<<"$CHECKSUMS"
+# Only this trial gets its fingerprint alongside the key.
+key=$(cat fingerprint)
+[[ $key =~ ^[A-F0-9]{40}$ ]]
+pacman-key --init
+pacman-key --add trial.gpg
+
+# Keep the original signature requirements for Arch's own packages.
+for name in core extra; do
+    ln -s "/tmp/sync/$name.db" "/tmp/pkg/$name.db"
+done
+echo 'Server = file:///tmp/pkg' >/etc/pacman.d/mirrorlist
+pacman -Syu --noconfirm
+cat >>/etc/pacman.conf <<'REPO'
+
+[vtium]
+SigLevel = Required TrustedOnly
+Server = file:///tmp/repo
+REPO
+
+refuse() {
+    local reason=$1 message=$2
+    shift 2
+    if pacman --noconfirm "$@" >/tmp/rejected 2>&1; then
+        echo "accepted $reason" >&2
+        exit 1
+    fi
+    grep -Ei "$message" /tmp/rejected ||
+        { cat /tmp/rejected >&2; exit 1; }
+    echo "rejected $reason"
+}
+refuse 'untrusted signer' 'unknown trust|untrusted' -Syy
+pacman-key --lsign-key "$key"
+mv vtium.db.sig db.sig
+refuse 'missing database signature' 'Could not open file /tmp/repo/vtium[.]db[.]sig' -Syy
+mv db.sig vtium.db.sig
+cp vtium.db.tar.gz good.db
+printf 'changed' >>vtium.db.tar.gz
+refuse 'modified database' 'signature.*invalid' -Syy
+mv good.db vtium.db.tar.gz
+
+# The unsigned package bytes have a valid signed database of their own.
+sed -i 's|file:///tmp/repo|file:///tmp/unsigned|' /etc/pacman.conf
+pacman -Syy --noconfirm
+refuse 'missing package signature' 'missing required signature|signature.*missing|Could not open file /tmp/unsigned/vtium-.*[.]sig' -S vtium/vtium
+sed -i 's|file:///tmp/unsigned|file:///tmp/repo|' /etc/pacman.conf
+pacman -Syy --noconfirm
+
+pkg=(vtium-terminfo-*.pkg.tar.zst)
+cp "${pkg[0]}" good.pkg
+# Keep the length intact so pacman reaches signature verification.
+printf 'changed' | dd of="${pkg[0]}" conv=notrunc status=none
+refuse 'modified package' 'signature.*invalid|invalid or corrupted package.*signature' -S vtium/vtium
+mv good.pkg "${pkg[0]}"
+pacman -S --noconfirm vtium/vtium 2>&1 | tee /tmp/install.log
+(cd /var/cache/pacman/pkg && sha256sum --check --strict <<<"$CHECKSUMS")
+cd /pkgs

@@ -87,6 +87,35 @@ The build keeps the two unsigned packages and `SHA256SUMS` in `pkgs/`, with the 
 
 To repeat the install and removal checks on the same files, run `ci/check-binaries /tmp/vtium-arch-trial/pkgs`. Use packages you built locally. The checksums detect changes between steps and carry no signature.
 
+### Try a signed pacman repository offline
+
+After the build above, keep Docker's local images and run the following check. Pass the build directory, one level above `pkgs/`. Use only a build you made yourself. The check runs the local image named in `builder.id` and uses the Arch packages cached in that image.
+
+```sh
+ci/check-binaries --signed /tmp/vtium-arch-trial
+```
+
+The check runs two disposable containers with networking disabled. The first makes a one-day OpenPGP test key in memory and signs copies of the two packages. It sends the public key, repository, and Arch dependency cache to the second container. The test never imports a key on your computer, publishes a repository, or changes the files in `pkgs/`.
+
+The clean Arch client checks five failures. It rejects an untrusted signer, an unsigned database, an altered database, unsigned packages with a signed database, and a modified package. It then installs `vtium/vtium` by name, including its dependency `vtium-terminfo`. The downloaded packages must match the build's `SHA256SUMS` before the installation and removal checks can pass.
+
+### How the repository works
+
+These steps describe the trial. There is no public repository URL or release key yet. The SSH key on the upstream Git tag authenticates the source. Pacman uses OpenPGP to verify what it downloads.
+
+1. The signer starts in a new staging directory with the tested package pair. It verifies the digests before signing. For each package it runs `gpg --local-user "$key" --detach-sign "$pkg"`, where `key` holds the full signing fingerprint.
+2. The signer runs `repo-add --include-sigs --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst`. Keep the database, file list, short names such as `vtium.db`, packages, and all signatures together. See [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en).
+3. The disposable client imports the trial public key with `pacman-key --add trial.gpg` and trusts its fingerprint with `pacman-key --lsign-key "$key"`. This trial supplies the key and fingerprint together. For a real installation, verify the full fingerprint independently before granting trust. That trust applies across the pacman keyring. See [pacman-key(8)](https://man.archlinux.org/man/pacman-key.8.en).
+4. The client appends the following section to its own `/etc/pacman.conf`. The path exists only in the client container. Both the database and the packages require trusted signatures. See [pacman.conf(5)](https://man.archlinux.org/man/pacman.conf.5).
+
+```ini
+[vtium]
+SigLevel = Required TrustedOnly
+Server = file:///tmp/repo
+```
+
+With that repository available, an administrator can run `pacman -Syu vtium/vtium` to upgrade the system and install the console. Later `pacman -Syu` runs include updates from the repository. The trial refreshes the database separately so it can check failures before installation. Only the console and terminfo are in the trial. The AUR still provides source recipes.
+
 ## Publishing and testing by hand
 
 `aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own. Publish `vtium-full` after `vtium` and `vtium-fonts`, so that the AUR never offers it before the packages it depends on.
