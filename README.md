@@ -122,6 +122,24 @@ Server = file:///tmp/repo
 
 With that repository available, an administrator can run `pacman -Syu vtium/vtium` to upgrade the system and install the console. Later `pacman -Syu` runs include updates from the repository. The trial refreshes the database separately so it can check failures before installation. Only the console and terminfo are in the trial. The AUR still provides source recipes.
 
+### Boot the native packages and prepare a download
+
+Use the two build directories from `ci/build-binaries`. Keep the older pair and its original checksums. This example upgrades Alpha 11 to the candidate version in `vtium/.SRCINFO`. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/bc927bf05642c52a645110d52f870b7dfbdfba11/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
+
+Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. The guest uses the tier 3 Arch image from `make tier3-image`. Set `IMAGE` to the prepared base qcow2. The two lines of `ci/native/image.sha256` pin the prepared overlay and its pristine backing file respectively. An independently provisioned overlay can have a different digest. Review the new base and record its approved pin in the recipe before using it.
+
+```sh
+out=$(mktemp -d)
+ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.11-1 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
+    ci/prepare-download "$NEW_BUILD" "$out/guests" "$out/download"
+```
+
+The two disposable guests use pacman without a network. They test a clean installation, upgrade under a running shell, saved look and font, UK keyboard, removal, and login after reboot. A failed boot leaves logs in the output directory. Repeat with a fresh directory. The existing container test checks signatures separately.
+
+Use a trusted build and test directory. The second command checks the run ID and candidate revision, copies only the tested package pair, checks the copies against both manifests, and writes a checksum list and install instructions. It creates a local directory for review. Keep the guest disks private. Sign the exact files and verify the public download before listing it in the release notes. These commands have no upload step.
+
+Run `./test-prepare-download` to check a missing pass, a stale run ID, a changed package, and a mismatched manifest without booting a guest.
+
 ## Publishing and testing by hand
 
 `aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own. Publish `vtium-full` after `vtium` and `vtium-fonts`, so that the AUR never offers it before the packages it depends on.

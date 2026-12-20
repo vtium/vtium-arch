@@ -1,0 +1,15 @@
+# Sourced only by the guest check on the test disc.
+install_pair() {
+    if [ "$1" = live ]; then
+        test "$(vercmp "$2" "$3")" -gt 0
+    fi
+    pacman -U --noconfirm ./*.pkg.tar.zst
+}
+
+expect_pair() {
+    test "$(pacman -Q vtium vtium-terminfo)" = "$(printf 'vtium %s\nvtium-terminfo %s' "$1" "$1")"
+}
+
+remove_pair() {
+    pacman -R --noconfirm vtium vtium-terminfo
+}
