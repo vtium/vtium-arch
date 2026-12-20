@@ -37,7 +37,12 @@ refuse() {
 }
 refuse 'untrusted signer' 'unknown trust|untrusted' -Syy
 pacman-key --lsign-key "$key"
+pacman-key --add old.gpg
+pacman-key --lsign-key "$(cat old.fingerprint)"
 mv vtium.db.sig db.sig
+cp old.sig vtium.db.sig
+refuse 'expired signer' 'signature from .*old@example[.]invalid.* is expired' -Syy
+rm vtium.db.sig
 refuse 'missing database signature' 'Could not open file /tmp/repo/vtium[.]db[.]sig' -Syy
 mv db.sig vtium.db.sig
 cp vtium.db.tar.gz good.db
@@ -58,6 +63,29 @@ cp "${pkg[0]}" good.pkg
 printf 'changed' | dd of="${pkg[0]}" conv=notrunc status=none
 refuse 'modified package' 'signature.*invalid|invalid or corrupted package.*signature' -S vtium/vtium
 mv good.pkg "${pkg[0]}"
+# Refresh the database with each signer, then retire the original key.
+next=$(cat /tmp/successor/fingerprint)
+[[ $next =~ ^[A-F0-9]{40}$ && $next != "$key" ]]
+pacman-key --add /tmp/successor/trial.gpg
+select_repo() {
+    sed -i "/^\[vtium\]$/,+2 s|^Server = .*|Server = file:///tmp/$1|" /etc/pacman.conf
+}
+refresh() {
+    select_repo "$1"
+    pacman -Syy --noconfirm
+    (cd "/tmp/$1" && sha256sum vtium.db) |
+        (cd /var/lib/pacman/sync && sha256sum --check --strict)
+}
+select_repo successor
+refuse 'untrusted successor' 'next@example[.]invalid.* is unknown trust' -Syy
+pacman-key --lsign-key "$next"
+refresh successor
+refresh repo
+refresh successor
+pacman-key --delete "$key"
+select_repo repo
+refuse 'retired signer' "key \"$key\" is unknown" -Syy
+refresh successor
 pacman -S --noconfirm vtium/vtium 2>&1 | tee /tmp/install.log
 (cd /var/cache/pacman/pkg && sha256sum --check --strict <<<"$CHECKSUMS")
 cd /pkgs

@@ -16,9 +16,37 @@ gpg --batch --export "$key" >trial.gpg
 mkdir /unsigned
 ln ./*.pkg.tar.zst /unsigned
 (cd /unsigned && repo-add --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst >&2)
-for pkg in *.pkg.tar.zst; do
-    gpg --batch --local-user "$key" --detach-sign "$pkg"
-done
-repo-add --include-sigs --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst >&2
+sign_pair() {
+    local pkg
+    sha256sum --check --strict <<<"$CHECKSUMS" >&2
+    for pkg in *.pkg.tar.zst; do
+        gpg --batch --local-user "$1" --detach-sign "$pkg"
+    done
+    repo-add --include-sigs --sign --key "$1" vtium.db.tar.gz ./*.pkg.tar.zst >&2
+}
+sign_pair "$key"
+# Sign the same package bytes and a new database with a second key.
+mkdir /successor
+# The client damages a copy in /repo during the tamper test.
+cp ./*.pkg.tar.zst /successor
+(
+    cd /successor
+    gpg --batch --passphrase '' --quick-generate-key 'vtium next <next@example.invalid>' ed25519 sign 1d
+    next=$(gpg --batch --with-colons --list-secret-keys next@example.invalid | awk -F: '$1=="fpr" {print $10}')
+    [[ $next =~ ^[A-F0-9]{40}$ && $next != "$key" ]]
+    echo "$next" >fingerprint
+    gpg --batch --export "$next" >trial.gpg
+    sign_pair "$next"
+)
+# Make a signature that predates expiry, without changing the client clock.
+old=$(date -u -d '2 days ago' +%s)
+mkdir -m 0700 /keys/past
+past=(gpg --homedir /keys/past --batch --faked-system-time "$old")
+"${past[@]}" --passphrase '' --quick-generate-key 'vtium former <old@example.invalid>' ed25519 sign 1d
+expired=$("${past[@]}" --with-colons --list-secret-keys old@example.invalid | awk -F: '$1=="fpr" {print $10}')
+[[ $expired =~ ^[A-F0-9]{40}$ ]]
+echo "$expired" >old.fingerprint
+"${past[@]}" --export "$expired" >old.gpg
+"${past[@]}" --local-user "$expired" --detach-sign --output old.sig vtium.db.tar.gz
 # The local file mirror serves the signed Arch dependencies from makepkg's image.
-tar -c -C / repo unsigned -C /var/lib/pacman sync/core.db sync/extra.db -C /var/cache/pacman pkg
+tar -c -C / repo unsigned successor -C /var/lib/pacman sync/core.db sync/extra.db -C /var/cache/pacman pkg

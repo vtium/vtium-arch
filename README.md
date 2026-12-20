@@ -95,9 +95,15 @@ After the build above, keep Docker's local images and run the following check. P
 ci/check-binaries --signed /tmp/vtium-arch-trial
 ```
 
-The check runs two disposable containers with networking disabled. The first makes a one-day OpenPGP test key in memory and signs copies of the two packages. It sends the public key, repository, and Arch dependency cache to the second container. The test never imports a key on your computer, publishes a repository, or changes the files in `pkgs/`.
+The check runs two disposable containers with networking disabled. The first makes disposable OpenPGP keys in memory and signs two copies of the same package pair. It sends the public keys, repositories and Arch dependency cache to the second container. The test never imports a key on your computer, publishes a repository, or changes the files in `pkgs/`.
 
-The clean Arch client checks five failures. It rejects an untrusted signer, an unsigned database, an altered database, unsigned packages with a signed database, and a modified package. It then installs `vtium/vtium` by name, including its dependency `vtium-terminfo`. The downloaded packages must match the build's `SHA256SUMS` before the installation and removal checks can pass.
+The clean Arch client checks eight failures. It rejects an untrusted signer, an unsigned database, an altered database, unsigned packages with a signed database, and a modified package. It also rejects a database signed before the signer's key expired, a successor key imported without trust and the original key after retirement.
+
+The signer sets the time only for the commands that make the expired fixture in a separate key directory. The client keeps its normal clock. The trial checks key expiry. A policy for the age of an otherwise valid database on a public mirror is still open.
+
+For a planned handover, the client trusts the successor after checking that import alone was insufficient. It refreshes with each signer during the overlap and compares the cached database to the selected repository. It removes the first key with `pacman-key --delete`, checks the refusal and retries with the successor. This exercise uses a disposable pacman keyring. A public handover needs independent verification of both fingerprints.
+
+The client then installs `vtium/vtium` by name, including its dependency `vtium-terminfo`. The downloaded packages must match the build's `SHA256SUMS` before the installation and removal checks can pass.
 
 ### How the repository works
 
