@@ -10,7 +10,7 @@ repo=$(realpath -e -- "$1")
 image=$(realpath -e -- "$2")
 old=$(realpath -e -- "$4")
 new=$(realpath -e -- "$5")
-driver=bc927bf05642c52a645110d52f870b7dfbdfba11
+driver=b175c65ee9fbb39cf5acd458c4f3441e38dcaba1
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 git -C "$repo" archive "$driver" tools/tier3/native tools/tier3/t3_common.py \

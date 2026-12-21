@@ -117,6 +117,12 @@ cp "review/${sign[0]}.sig" copy
 echo wrong >"review/${sign[0]}.sig"
 reject ci/delivery approve review
 mv copy "review/${sign[0]}.sig"
+cp review/delivery.json receipt-original
+for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"'; do
+    jq "$change" receipt-original >review/delivery.json
+    reject ci/delivery approve review
+done
+mv receipt-original review/delivery.json
 ci/delivery approve review >message
 reject ci/delivery assemble missing-tag
 ssh-keygen -q -t ed25519 -N '' -f "$tmp/other-signer"
