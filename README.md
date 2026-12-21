@@ -134,7 +134,7 @@ With that repository available, an administrator can run `pacman -Syu vtium/vtiu
 
 ### Boot the native packages and prepare a download
 
-Use the two build directories from `ci/build-binaries`. Keep the older pair and its original checksums. This example upgrades Alpha 11 to the candidate version in `vtium/.SRCINFO`. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/b175c65ee9fbb39cf5acd458c4f3441e38dcaba1/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
+Use the two build directories from `ci/build-binaries`. Keep the older pair and its original checksums. This example upgrades Alpha 11 to the candidate version in `vtium/.SRCINFO`. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. The guest uses the tier 3 Arch image from `make tier3-image`. Set `IMAGE` to the prepared base qcow2. The two lines of `ci/native/image.sha256` pin the prepared overlay and its pristine backing file respectively. An independently provisioned overlay can have a different digest. Review the new base and record its approved pin in the recipe before using it.
 
