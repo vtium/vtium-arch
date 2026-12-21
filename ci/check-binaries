@@ -49,14 +49,29 @@ if "$signed"; then
     [[ -f $build/builder.id && ! -L $build/builder.id ]] || die 'missing builder.id'
     builder=$(cat "$build/builder.id")
     [[ $builder =~ ^sha256:[0-9a-f]{64}$ ]] || die 'invalid builder.id'
-    # Stream the signed pair and cached Arch packages to the client.
-    # Neither container has a network, credentials, or writable host mounts.
+    # Share only loopback between the HTTPS fixture and the client.
+    # The signer runs separately and emits public files only.
+    web=$(docker run --rm -d --pull=never --network none --tmpfs /tls:mode=0700 \
+        -v "$top/ci/serve-redirects:/serve:ro" "$builder" python3 /serve "${packages[@]}")
+    trap 'docker stop -t 1 "$web" >/dev/null' EXIT
     docker run --rm --pull=never --network none --cpus 6 "${mounts[@]}" \
         --tmpfs /keys:mode=0700 -e GNUPGHOME=/keys -e CHECKSUMS="$(cat SHA256SUMS)" \
         -v "$top/ci/sign-trial:/sign-trial:ro" "$builder" bash /sign-trial |
-        "${client[@]}" --pull=never --network none \
+        docker exec -i "$web" tar -xf - -C /tmp
+    docker exec "$web" tar -cf - -C /tmp repo unsigned successor sync pkg trial.crt |
+        "${client[@]}" --pull=never --network "container:$web" \
         -v "$top/ci/check-signed-install:/check-signed-install:ro" \
         "$base" bash /check-runtime "$date" "$tag" "${versions[@]}"
+    # Require a fresh fetch of both packages and both detached signatures.
+    requests=$(docker logs "$web" 2>&1)
+    for file in "${packages[@]}"; do
+        for suffix in '' .sig; do
+            for path in /arch/x86_64 /vtium/vtium-arch/releases/download/trial; do
+                grep -Fx "redirect $path/$file$suffix" <<<"$requests" ||
+                    die "missing redirect for $path/$file$suffix"
+            done
+        done
+    done
 else
     "${client[@]}" "$base" bash /check-runtime "$date" "$tag" "${versions[@]}"
 fi

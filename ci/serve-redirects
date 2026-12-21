@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Loopback HTTPS stand-in for the index, GitHub release and asset store."""
+import shutil
+import ssl
+import subprocess
+import sys
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote
+
+root = Path("/tmp/successor")
+index = "packages.test:8443"
+release = "releases.test:8443"
+assets = "assets.test:8443"
+redirects = {}
+files = {}
+
+
+def routes():
+    for prefix in ("/arch/x86_64/", "/missing/"):
+        for name in ("vtium.db", "vtium.db.sig"):
+            files[index, prefix + name] = root / name
+    for filename in sys.argv[1:]:
+        pkg = root / filename
+        for name in (pkg.name, pkg.name + ".sig"):
+            tag = "/vtium/vtium-arch/releases/download/trial/" + name
+            redirects[index, "/arch/x86_64/" + name] = f"https://{release}{tag}"
+            if name == pkg.name:
+                redirects[index, "/missing/" + name] = f"https://{release}{tag}"
+
+            # Match GitHub's opaque final path. Pacman 7.1 checks the
+            # basename without the query before choosing a signature URL.
+            asset = f"/github-production-release-asset/1/{uuid.uuid4()}"
+            asset += "?token=test&response-content-disposition=" + quote(
+                "attachment; filename=" + name, safe=""
+            )
+            redirects[release, tag] = f"https://{assets}{asset}"
+            files[assets, asset] = pkg.with_name(name)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        route = (self.headers["Host"], self.path)
+        if route in redirects:
+            print("redirect", self.path, flush=True)
+            self.send_response(302)
+            self.send_header("Location", redirects[route])
+            self.end_headers()
+        elif route in files:
+            path = files[route]
+            self.send_response(200)
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.end_headers()
+            with path.open("rb") as src:
+                shutil.copyfileobj(src, self.wfile)
+        else:
+            self.send_error(404)
+
+
+if __name__ == "__main__":
+    subprocess.run([
+        "openssl", "req", "-x509", "-newkey", "ed25519", "-noenc", "-days", "1",
+        "-subj", "/CN=packages.test", "-addext",
+        "subjectAltName=DNS:packages.test,DNS:releases.test,DNS:assets.test",
+        "-keyout", "/tls/key", "-out", "/tmp/trial.crt",
+    ], check=True)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain("/tmp/trial.crt", "/tls/key")
+    with ThreadingHTTPServer(("127.0.0.1", 8443), Handler) as server:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+        routes()
+        server.serve_forever()
