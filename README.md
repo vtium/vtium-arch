@@ -117,7 +117,7 @@ Repeat the install and upgrade against the approved public files from a fresh cl
 
 ### How the repository works
 
-These steps describe the trial. There is no public repository URL or release key yet. The SSH key on the upstream Git tag authenticates the source. Pacman uses OpenPGP to verify what it downloads.
+These steps describe the trial. The trial uses a local repository and disposable keys. For the public signing key, see [binary release verification](delivery.md). The SSH key on the upstream Git tag authenticates the source. Pacman uses OpenPGP to verify what it downloads.
 
 1. The signer starts in a new staging directory with the tested package pair. It verifies the digests before signing. For each package it runs `gpg --local-user "$key" --detach-sign "$pkg"`, where `key` holds the full signing fingerprint.
 2. The signer runs `repo-add --include-sigs --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst`. Keep the database, file list, short names such as `vtium.db`, packages, and all signatures together. See [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en).
