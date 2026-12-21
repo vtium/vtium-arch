@@ -162,6 +162,14 @@ jobs:
           test "${{ needs.discover.result }}" = success
           test "${{ needs.build.result }}" = success
           test "${{ needs.check.result }}" = success
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check binary approval and draft handling without credentials
+        run: |
+          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
+          ./test-prepare-download
+          ./test-delivery
 
   # On main, after the gate, ci/publish-aur compares every recipe that
   # ci/unpublished does not name with its AUR repository, and publishes each

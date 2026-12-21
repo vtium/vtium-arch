@@ -74,6 +74,8 @@ To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the w
 
 ## Checking the binary packages locally
 
+The [candidate and draft workflows](delivery.md) stage downloads separately from AUR recipes.
+
 `yay vtium` builds the AUR recipe from source. To test a binary install, run the following commands from this checkout on x86_64 Linux. Use an ordinary user with Docker access, Git, OpenSSH, curl, GNU tar, zstd, and a GitHub CLI that supports `gh attestation verify`.
 
 ```sh
