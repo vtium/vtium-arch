@@ -64,6 +64,7 @@ while read -r url; do
     fetch "$url" "$out/inputs/${url##*/}"
 done < <(awk '$1=="source" && $3 ~ /^https:/ {print $3}' "$out/build/vtium/.SRCINFO")
 
+jobs=$(ci/binary-jobs)
 # Install dependencies in the image. Run both recipes as an ordinary
 # user, with only this build's work directories and no network.
 docker build -q - >"$out/builder.id" <<DOCKERFILE
@@ -71,17 +72,17 @@ FROM $image
 RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh ncurses namcap rust libxkbcommon seatd systemd-libs fontforge
 RUN useradd -u $(id -u) -M builder
 DOCKERFILE
-docker run --rm --network none --cpus 6 --user "$(id -u):$(id -g)" \
+docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \
     -v "$out/build:/build" -v "$out/inputs:/sources" -v "$out/pkgs:/pkgs" \
     -w /build -e HOME=/build -e SRCDEST=/sources -e PKGDEST=/pkgs \
-    -e CARGO_BUILD_JOBS=6 -e CARGO_NET_OFFLINE=true "$(cat "$out/builder.id")" \
+    -e CARGO_BUILD_JOBS="$jobs" -e CARGO_NET_OFFLINE=true "$(cat "$out/builder.id")" \
     bash -ec 'for recipe in vtium-terminfo vtium; do
         (cd "$recipe" && makepkg --holdver --noconfirm)
     done' 2>&1 | tee "$out/build.log"
 
 cd "$out/pkgs"
 sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst >SHA256SUMS
-docker run --rm --network none --cpus 6 --user "$(id -u):$(id -g)" \
+docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \
     -v "$out/pkgs:/pkgs:ro" -w /pkgs "$(cat "$out/builder.id")" \
     bash -ec 'namcap ./*.pkg.tar.zst' | tee "$out/namcap.log"
 # The only accepted error is the terminfo hard link, as in ci/build-recipe.

@@ -168,6 +168,7 @@ jobs:
       - name: Check binary approval and draft handling without credentials
         run: |
           shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
+          ./test-binaries
           ./test-prepare-download
           ./test-delivery
 
