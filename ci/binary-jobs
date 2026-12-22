@@ -1,0 +1,6 @@
+#!/bin/bash
+# Docker rejects a quota above the daemon's CPU count.
+set -euo pipefail
+cpus=$(docker info --format '{{.NCPU}}')
+[[ $cpus =~ ^[1-9][0-9]*$ ]] || { echo 'Expected a positive Docker CPU count' >&2; exit 1; }
+echo "$((cpus < 6 ? cpus : 6))"

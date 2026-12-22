@@ -42,19 +42,22 @@ sha256sum -- "${packages[@]}" | cmp -s - SHA256SUMS ||
 
 # base-20261108.0.623074, the base image from the same day as CI's builder.
 base=archlinux@sha256:d4594bb2300cba11f41c2f27923eb56f63d9988909c402f9c95517d1e362c899
-client=(docker run --rm -i --cpus 6 "${mounts[@]}" -w /pkgs
-    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed"
-    -v "$top/ci/check-runtime:/check-runtime:ro")
 if "$signed"; then
     [[ -f $build/builder.id && ! -L $build/builder.id ]] || die 'missing builder.id'
     builder=$(cat "$build/builder.id")
     [[ $builder =~ ^sha256:[0-9a-f]{64}$ ]] || die 'invalid builder.id'
+fi
+jobs=$("$top/ci/binary-jobs")
+client=(docker run --rm -i --cpus "$jobs" "${mounts[@]}" -w /pkgs
+    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed"
+    -v "$top/ci/check-runtime:/check-runtime:ro")
+if "$signed"; then
     # Share only loopback between the HTTPS fixture and the client.
     # The signer runs separately and emits public files only.
     web=$(docker run --rm -d --pull=never --network none --tmpfs /tls:mode=0700 \
         -v "$top/ci/serve-redirects:/serve:ro" "$builder" python3 /serve "${packages[@]}")
     trap 'docker stop -t 1 "$web" >/dev/null' EXIT
-    docker run --rm --pull=never --network none --cpus 6 "${mounts[@]}" \
+    docker run --rm --pull=never --network none --cpus "$jobs" "${mounts[@]}" \
         --tmpfs /keys:mode=0700 -e GNUPGHOME=/keys -e CHECKSUMS="$(cat SHA256SUMS)" \
         -v "$top/ci/sign-trial:/sign-trial:ro" "$builder" bash /sign-trial |
         docker exec -i "$web" tar -xf - -C /tmp

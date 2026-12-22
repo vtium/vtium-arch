@@ -9,7 +9,13 @@ mkdir "$tmp/bin" "$tmp/pkgs"
 cat >"$tmp/bin/docker" <<'SCRIPT'
 #!/bin/bash
 set -eu
+if [[ $1 == info ]]; then
+    echo "$TEST_CPUS"
+    exit 0
+fi
 [[ $1 == run ]]
+while [[ $# -gt 0 && $1 != --cpus ]]; do shift; done
+[[ ${2-} == "$EXPECTED_CPUS" ]] || { echo "unexpected CPU count ${2-}" >&2; exit 1; }
 echo 'reached Docker'
 SCRIPT
 chmod +x "$tmp/bin/docker"
@@ -36,7 +42,10 @@ touch "$tmp/pkgs/stale.pkg.tar.zst"
 refuse 'extra package' 'unexpected package'
 rm "$tmp/pkgs/stale.pkg.tar.zst"
 (cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
-ci/check-binaries "$tmp/pkgs" | grep -x 'reached Docker'
+for cpus in 4 1 12; do
+    TEST_CPUS=$cpus EXPECTED_CPUS=$((cpus < 6 ? cpus : 6)) \
+        ci/check-binaries "$tmp/pkgs" | grep -x 'reached Docker'
+done
 echo 'accepted valid package manifest'
 echo 'changed' >>"$tmp/pkgs/$file"
 refuse 'modified package' 'checksums'
