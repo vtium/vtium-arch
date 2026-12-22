@@ -1,0 +1,21 @@
+#!/bin/bash
+# The package revision and architecture also identify the release tag.
+# shellcheck disable=SC2034
+{
+    os=arch
+    target=arch-x86_64
+    repo=vtium/vtium-arch
+    allowed=vtium/allowed_signers
+    upstream=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
+    version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' vtium/.SRCINFO)
+    [[ v${version%-*} == "${upstream/-alpha./alpha.}" ]] || exit 1
+    pairdir=build/pkgs
+    checksums=build/pkgs/SHA256SUMS
+    native_files=("vtium-$version-x86_64.pkg.tar.zst" "vtium-terminfo-$version-any.pkg.tar.zst")
+    files=("${native_files[@]}")
+    sign=("${files[@]}")
+    [[ $upstream =~ ^v[0-9.]+(-alpha\.[0-9]+)?$ && $version =~ -[1-9][0-9]*$ ]] || exit 1
+    tag=$target-$upstream-${version##*-}
+    driver=$(sed -n 's/^driver=//p' ci/test-native)
+    [[ $driver =~ ^[0-9a-f]{40}$ ]] || exit 1
+}

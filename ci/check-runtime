@@ -1,0 +1,64 @@
+#!/bin/bash
+# Container entry point shared by the package and repository checks.
+set -euo pipefail
+[[ -f /.dockerenv && $PWD == /pkgs && $# == 4 ]] || exit 1
+no_compiler() {
+    for program in gcc cc clang rustc cargo; do
+        if command -v "$program"; then
+            echo "unexpected build dependency $program" >&2
+            exit 1
+        fi
+    done
+}
+no_vt_links() {
+    local link
+    link=$(find /etc/systemd/system -type l -lname '*vtium*' -print -quit)
+    if [[ -n $link ]]; then
+        echo "unexpected VT link $link" >&2
+        exit 1
+    fi
+}
+no_compiler
+sha256sum --check --strict <<<"$CHECKSUMS"
+metadata=$(pacman -Qp ./vtium-[0-9]*.pkg.tar.zst ./vtium-terminfo-*.pkg.tar.zst)
+if [[ $metadata != "$(printf '%s\n' "$3" "$4")" ]]; then
+    echo "unexpected package names or versions in the archives" >&2
+    echo "$metadata" >&2
+    exit 1
+fi
+if [[ ${SIGNED:?} == true ]]; then
+    # shellcheck source=ci/check-signed-install
+    source /check-signed-install
+else
+    echo "Server = https://archive.archlinux.org/repos/$1/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+    sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
+    pacman -Syu --noconfirm
+    pacman -U --noconfirm ./*.pkg.tar.zst 2>&1 | tee /tmp/install.log
+fi
+grep -F 'vtium claimed no VT' /tmp/install.log
+no_compiler
+no_vt_links
+pacman -Qk vtium vtium-terminfo
+vtium --version | tee /tmp/version
+grep -Fx "vtium ${2#v}" /tmp/version
+grep -Fx "revision $2" /tmp/version
+grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' /tmp/version
+vtium check-config
+infocmp -x xterm-vtium >/dev/null
+infocmp -x vtium >/dev/null
+getent passwd vtium vtium-session vtium-image
+id -nG vtium | grep -w seat
+for unit in vtium vtium-getty vtium-seat vtium-seat-split; do
+    test -s "/usr/lib/systemd/system/$unit@.service"
+done
+test -s /etc/pam.d/vtium
+for font in /usr/share/vtium/fonts/{CulletMono-Regular.ttf,CulletMono-Bold.ttf,ter-u16n.bdf.gz,unifont_all-*.hex}; do
+    test -s "$font"
+done
+pacman -R --noconfirm vtium vtium-terminfo
+no_vt_links
+for path in /usr/bin/vtium* /usr/share/terminfo/{x/xterm-vtium,v/vtium} \
+    /usr/lib/systemd/system/vtium*@.service /etc/pam.d/vtium /usr/share/vtium/fonts/*; do
+    [[ ! -e $path && ! -L $path ]]
+done
+echo 'Arch binary installation and removal passed.'

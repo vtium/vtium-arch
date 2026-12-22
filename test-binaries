@@ -1,0 +1,70 @@
+#!/bin/bash
+# Check that only the expected package pair can reach the runtime container.
+set -euo pipefail
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin" "$tmp/pkgs"
+# Stop at the Docker boundary. The actual install runs in ci/build-binaries.
+cat >"$tmp/bin/docker" <<'SCRIPT'
+#!/bin/bash
+set -eu
+[[ $1 == run ]]
+echo 'reached Docker'
+SCRIPT
+chmod +x "$tmp/bin/docker"
+export PATH="$tmp/bin:$PATH"
+
+refuse() {
+    if ci/check-binaries "$tmp/pkgs" >"$tmp/log" 2>&1; then
+        echo "accepted $1" >&2
+        exit 1
+    fi
+    grep -qF "$2" "$tmp/log" || { cat "$tmp/log"; exit 1; }
+    echo "rejected $1"
+}
+
+refuse 'empty directory' 'missing package'
+for name in vtium vtium-terminfo; do
+    file=$(awk -v p="$name" '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} $1=="arch"{a=$3} END{print p "-" v "-" r "-" a ".pkg.tar.zst"}' "$name/.SRCINFO")
+    echo "$name" > "$tmp/pkgs/$file"
+done
+refuse 'absent checksums' 'checksums'
+(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst > SHA256SUMS)
+refuse 'truncated manifest' 'checksums'
+touch "$tmp/pkgs/stale.pkg.tar.zst"
+refuse 'extra package' 'unexpected package'
+rm "$tmp/pkgs/stale.pkg.tar.zst"
+(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+ci/check-binaries "$tmp/pkgs" | grep -x 'reached Docker'
+echo 'accepted valid package manifest'
+echo 'changed' >>"$tmp/pkgs/$file"
+refuse 'modified package' 'checksums'
+(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+mv "$tmp/pkgs/$file" "$tmp/copied"
+ln -s "$tmp/copied" "$tmp/pkgs/$file"
+refuse 'package symlink' 'missing package'
+if ci/build-binaries "$tmp/pkgs" >"$tmp/log" 2>&1; then
+    echo 'reused an existing build directory' >&2
+    exit 1
+fi
+grep -qF 'new directory' "$tmp/log" || { cat "$tmp/log"; exit 1; }
+echo 'rejected existing build directory'
+
+# Signing must refuse an incomplete build, and validate the pair before
+# starting Docker even if the local builder image disappeared.
+mv "$tmp/copied" "$tmp/pkgs/$file"
+printf 'sha256:%064d\n' 0 >"$tmp/builder.id"
+signed_refuse() {
+    if ci/check-binaries --signed "$tmp" >"$tmp/log" 2>&1; then
+        echo "accepted $1" >&2
+        exit 1
+    fi
+    grep -qF "$2" "$tmp/log" || { cat "$tmp/log"; exit 1; }
+    echo "rejected $1"
+}
+echo changed >>"$tmp/pkgs/$file"
+signed_refuse 'changed signing input' 'checksums'
+(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+echo 'archlinux:latest' >"$tmp/builder.id"
+signed_refuse 'unpinned builder' 'builder.id'

@@ -124,8 +124,8 @@ for script in "${scripts[@]}"; do
 		"      sudo systemctl daemon-reload" \
 		"    VT's getty at boot again. Where kmscon served a VT, skip that VT's" \
 		"==> If pacman removed this package to install another vtium console package," \
-		"    units again, the links below stay valid, and you do not need to do" \
-		"    anything. Otherwise vtium is removed, but these links to vtium's units," \
+		"    check its install message. It may lack one or both seat units." \
+		"    When no package replaces vtium, these links point at missing units." \
 		"    The kmscon link, for a VT that kmscon served:" \
 		"    VT, with sudo systemctl start getty@ttyN.service. Started while vtium" \
 		"      sudo ln -s /usr/lib/systemd/system/kmsconvt@.service \\" \
@@ -220,7 +220,7 @@ for script in "${scripts[@]}"; do
 		"      /etc/systemd/system/getty.target.wants/vtium@tty3.service" \
 		"    earlier install of vtium left. They name vtium's units, which this" \
 		"    vtium no other VT:" \
-		"!    package does not ship, so the VTs they name have no console unit:" \
+		"!    have no console unit:" \
 		"status 0" \
 		"!==> vtium now holds every free VT in direct mode. vtium console enable" \
 		"!==> No running vtium was restarted: a restart ends every session on its VT."
@@ -305,7 +305,7 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 		"    earlier install of vtium left. They name vtium's units, which this" \
 		"      /etc/systemd/system/autovt@tty4.service" \
 		"      /etc/systemd/system/getty.target.wants/vtium-seat@tty4.service" \
-		"!    package does not ship, so the VTs they name have no console unit:" \
+		"!    have no console unit:" \
 		"!==> vtium now holds every free VT in direct mode. vtium console enable"
 	check "$name: install where vtium holds a VT in seat mode runs no vtium console" '[ -z "$(calls)" ]' "$(calls)"
 	# A package that does not ship seat mode's unit, as a minspec package
@@ -315,10 +315,10 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 	out=$(run "$script" post_install)
 	expect "$name: install without seat mode's unit says the seat-mode VTs have no console unit" "$out" \
 		"==> vtium already holds VTs on this machine, through links that an earlier" \
-		"    These links name vtium@.service, which this package installs, so those" \
+		"    These links name units this package installs, so those VTs stay" \
 		"      /etc/systemd/system/autovt@tty2.service" \
-		"    These links name seat mode's unit, vtium-seat@.service, which this" \
-		"    package does not ship, so the VTs they name have no console unit:" \
+		"    The following links point to missing seat units. The VTs they name" \
+		"    have no console unit:" \
 		"      /etc/systemd/system/autovt@tty4.service" \
 		"      /etc/systemd/system/getty.target.wants/vtium-seat@tty4.service" \
 		"      sudo vtium console enable --direct N" \
@@ -337,6 +337,59 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 		"$tmp/root/etc/systemd/system/getty.target.wants/vtium@tty2.service" "$tmp/root/etc/systemd/system/autovt@tty4.service"
 	expect "$name: a want at boot in seat mode alone is still a link to vtium" "$(run "$script" post_remove)" \
 		"      sudo rm /etc/systemd/system/getty.target.wants/vtium-seat@tty4.service"
+
+	# A package can ship the original seat unit but lack the split unit.
+	# The stand-in returns only units that match a pattern systemctl saw.
+	reset
+	cat >"$tmp/bin/systemctl" <<-'SH'
+	#!/bin/bash
+	[[ $1 == list-units ]] || exit 1
+	for pattern in "$@"; do
+		if [[ vtium-seat-split@tty5.service == $pattern ]]; then
+			echo 'vtium-seat-split@tty5.service loaded active running'
+			echo 'vtium-seat-split@other.service loaded active running'
+			break
+		fi
+	done
+	SH
+	ships vtium-seat@.service
+	link vtium-seat-split@.service autovt@.service
+	link vtium-seat-split@.service autovt@tty5.service
+	link vtium-seat-split@.service getty.target.wants/vtium-seat-split@tty5.service
+	out=$(run "$script" post_install)
+	expect "$name: the ordinary seat unit cannot serve links to the missing split unit" "$out" \
+		"    The following links point to missing seat units. The VTs they name" \
+		"      /etc/systemd/system/autovt@.service" \
+		"      /etc/systemd/system/autovt@tty5.service" \
+		"      /etc/systemd/system/getty.target.wants/vtium-seat-split@tty5.service" \
+		"      sudo vtium console enable --direct N" \
+		"      vtium-seat-split@tty5.service" \
+		"!      vtium-seat-split@other.service" \
+		"status 0"
+	check "$name: a missing split unit leaves the VT claims alone" '[ -z "$(calls)" ]' "$(calls)"
+	expect "$name: an upgrade lists the running split unit without suggesting a missing unit" "$(run "$script" post_upgrade)" \
+		"      vtium-seat-split@tty5.service" \
+		"!      sudo vtium console enable --seat --all"
+	ships vtium-seat-split@.service
+	rm "$tmp/root/usr/lib/systemd/system/vtium-seat@.service"
+	expect "$name: the split template alone permits the seat mode boot note" "$(run "$script" post_upgrade)" \
+		"      sudo vtium console enable --seat --all"
+	link vtium-seat@.service autovt@tty4.service
+	out=$(run "$script" post_install)
+	expect "$name: the split unit alone leaves just the ordinary seat link without a unit" \
+		"$(sed -n '/The following links point/,$p' <<<"$out")" \
+		"      /etc/systemd/system/autovt@tty4.service" \
+		"!      /etc/systemd/system/autovt@tty5.service" \
+		"!      /etc/systemd/system/getty.target.wants/vtium-seat-split@tty5.service"
+	expect "$name: removal lists the running split unit" "$(run "$script" pre_remove)" \
+		"      vtium-seat-split@tty5.service"
+	out=$(run "$script" post_remove)
+	expect "$name: removal shows how to restore the getty after a split unit" "$out" \
+		"      sudo rm /etc/systemd/system/autovt@tty5.service" \
+		"      sudo rm \\" \
+		"        /etc/systemd/system/getty.target.wants/vtium-seat-split@tty5.service" \
+		"      sudo systemctl add-wants getty.target getty@tty5.service"
+	check "$name: removal of a split unit fits in 78 columns" '! awk "length > 78" <<<"$out" | grep -q .' "$out"
 
 	# An upgrade on a machine where vtium holds the VTs through the template
 	# link alone, as an install before vtium started at boot left it, says
@@ -417,13 +470,13 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 	printf '#!/bin/sh\nprintf "vtium@tty3.service loaded active running vtium on tty3\\n"\n' >"$tmp/bin/systemctl"
 	expect "$name: a removal while vtium runs, with no link left, names the VT and no missing unit" "$(run "$script" pre_remove)" \
 		"      vtium@tty3.service" \
-		"    sudo systemctl stop vtium@ttyN.service stops one, which ends every" \
+		"    To stop one, run sudo systemctl stop UNIT with a name listed above." \
 		"!    A VT whose link still names one of vtium's units then has no console"
 	link vtium@.service autovt@tty3.service
 	expect "$name: a removal while vtium runs, with a link left, says that VT has no console unit" "$(run "$script" pre_remove)" \
 		"      vtium@tty3.service" \
 		"    A VT whose link still names one of vtium's units then has no console" \
-		"    this package to install another vtium console package, that package"
+		"    this package to install another console package, check which units"
 done
 # Every console package carries the same install text as vtium.
 for script in "${scripts[@]}"; do

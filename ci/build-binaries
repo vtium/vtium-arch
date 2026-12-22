@@ -1,0 +1,95 @@
+#!/bin/bash
+# Rehearse an Arch binary build locally. Never sign, upload or publish.
+set -euo pipefail
+die() { echo "build-binaries: $*" >&2; exit 1; }
+
+[[ $# == 1 ]] || die 'usage: ci/build-binaries NEW_DIRECTORY'
+mkdir -m700 -- "$1" || die 'choose a new directory for each build'
+out=$(realpath -- "$1")
+top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$top"
+git diff --quiet HEAD -- vtium vtium-terminfo .github/workflows/build.yml ||
+    die 'commit the recipe or workflow changes first'
+mkdir "$out"/{inputs,build,release,pkgs}
+recipe=$(git rev-parse HEAD)
+git archive "$recipe" vtium vtium-terminfo | tar -xf - -C "$out/build"
+tag=$(sed -n 's/^_tag=//p' "$out/build/vtium/PKGBUILD")
+[[ $tag =~ ^v[0-9][0-9a-z.-]+$ ]] || die 'invalid tag'
+grep -qxF "_tag=$tag" "$out/build/vtium-terminfo/PKGBUILD" ||
+    die 'the recipes must name the same release tag'
+date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
+image=$(awk '$1=="image:" {print $2; exit}' .github/workflows/build.yml)
+[[ $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ && $image =~ ^archlinux:base-devel@sha256:[0-9a-f]{64}$ ]] ||
+    die 'cannot find the pinned Arch archive or builder in build.yml'
+
+# makepkg needs Git history for the revision string and a signed tag.
+repo=https://github.com/vtium/vtium.git
+src=$out/inputs/vtium
+git clone --bare --no-local --single-branch --branch "$tag" "${VTIUM_ARCH_REPO:-$repo}" "$src"
+git -C "$src" remote set-url origin "$repo"
+git -C "$src" -c gpg.ssh.allowedSignersFile="$out/build/vtium/allowed_signers" \
+    -c gpg.minTrustLevel=fully verify-tag "$tag"
+commit=$(git -C "$src" rev-parse "$tag^{commit}")
+printf 'upstream %s %s\nrecipes %s\nArch Linux x86_64 %s %s\n' \
+    "$tag" "$commit" "$recipe" "$date" "$image" | tee "$out/inputs.txt"
+
+# Verify the release files before extracting the vendored crates. The
+# recipes compile the signed Git tree and check each font archive themselves.
+cache=${VTIUM_ARCH_SOURCES:-}
+if [[ -n $cache ]]; then cache=$(realpath -e -- "$cache"); fi
+fetch() {
+    local file=${1##*/}
+    if [[ -n $cache && -f $cache/$file ]]; then
+        cp -- "$cache/$file" "$2"
+    else
+        curl --proto '=https' --retry 3 -fsSL "$1" -o "$2"
+    fi
+}
+(
+    cd "$out/release"
+    stem=vtium-${tag#v}
+    for file in SHA256SUMS "$stem.tar.gz" "$stem-dependencies.tsv" "$stem-vendor.tar.zst"; do
+        fetch "https://github.com/vtium/vtium/releases/download/$tag/$file" "$file"
+        gh attestation verify "$file" --repo vtium/vtium \
+            --signer-workflow vtium/vtium/.github/workflows/release-vendor.yml \
+            --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
+        if [[ $file != SHA256SUMS ]]; then
+            sha256sum -- "$file" | grep -Fx -f - SHA256SUMS
+        fi
+        echo "verified $file" >> "$out/inputs.txt"
+    done
+    tar --zstd -xf "$stem-vendor.tar.zst" -C "$out/build"
+)
+while read -r url; do
+    fetch "$url" "$out/inputs/${url##*/}"
+done < <(awk '$1=="source" && $3 ~ /^https:/ {print $3}' "$out/build/vtium/.SRCINFO")
+
+# Install dependencies in the image. Run both recipes as an ordinary
+# user, with only this build's work directories and no network.
+docker build -q - >"$out/builder.id" <<DOCKERFILE
+FROM $image
+RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh ncurses namcap rust libxkbcommon seatd systemd-libs fontforge
+RUN useradd -u $(id -u) -M builder
+DOCKERFILE
+docker run --rm --network none --cpus 6 --user "$(id -u):$(id -g)" \
+    -v "$out/build:/build" -v "$out/inputs:/sources" -v "$out/pkgs:/pkgs" \
+    -w /build -e HOME=/build -e SRCDEST=/sources -e PKGDEST=/pkgs \
+    -e CARGO_BUILD_JOBS=6 -e CARGO_NET_OFFLINE=true "$(cat "$out/builder.id")" \
+    bash -ec 'for recipe in vtium-terminfo vtium; do
+        (cd "$recipe" && makepkg --holdver --noconfirm)
+    done' 2>&1 | tee "$out/build.log"
+
+cd "$out/pkgs"
+sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst >SHA256SUMS
+docker run --rm --network none --cpus 6 --user "$(id -u):$(id -g)" \
+    -v "$out/pkgs:/pkgs:ro" -w /pkgs "$(cat "$out/builder.id")" \
+    bash -ec 'namcap ./*.pkg.tar.zst' | tee "$out/namcap.log"
+# The only accepted error is the terminfo hard link, as in ci/build-recipe.
+sed -n '/^[[:space:]]*\(#\|$\)/!s/^/^vtium-terminfo E: /p' \
+    "$top/ci/vtium-terminfo/.namcap-allow" >"$out/namcap.allow"
+while IFS= read -r line; do
+    if [[ $line == *' E: '* ]]; then
+        grep -qE -f "$out/namcap.allow" <<<"$line" || die "$line"
+    fi
+done <"$out/namcap.log"
+"$top/ci/check-binaries" "$out/pkgs" 2>&1 | tee "$out/runtime.log"

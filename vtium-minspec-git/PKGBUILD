@@ -19,7 +19,7 @@
 
 pkgname=vtium-minspec-git
 pkgver=0.1.0alpha.18.r0.g1ec6e01
-pkgrel=1
+pkgrel=2
 pkgdesc='Terminal for the Linux console, drawn through KMS/DRM: the smallest build, with no pictures and no GPU path (git main)'
 arch=('x86_64')
 url='https://github.com/vtium/vtium'
