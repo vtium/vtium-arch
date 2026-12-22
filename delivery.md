@@ -51,3 +51,15 @@ done
 Serve package downloads from GitHub Releases. Add a website link only after a clean client installs that revision. A package repository needs separate signed indexes, key distribution, and native client tests.
 
 Run `./test-delivery` to exercise the approval checks without network access. It creates temporary keys and substitutes a local GitHub client and guest fixture. It never signs a production tag.
+
+<details>
+<summary>𔐏𔐤𔖻𔗔</summary>
+
+<img src="docs/by-the-way.jpg" width="360" alt="A man tips his fedora in front of a wall of hieroglyphs.">
+
+𔐀 𔓯𔑺𔖩 𔗷𔖱𔖪 𔕸𔓯 𔑯 𔗬𔓯
+
+*M’lady. I use Arch, by the way.*
+
+<!-- A modern rebus in Anatolian hieroglyphs. The signs spell DOMINA-na-mi-sa and EGO i-u-zi a-ra-za pa-i ta wa-i. -->
+</details>
