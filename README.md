@@ -1,5 +1,7 @@
 # VTium for Arch Linux
 
+For direct downloads, run `gpg --show-keys --fingerprint ci/release.gpg` and compare the full fingerprint with the **Arch Linux** entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Stop if they differ. Verify the detached signature on each package. See the [release checks](delivery.md).
+
 This repository is the Arch Linux packaging of [vtium](https://github.com/vtium/vtium), a terminal for the Linux console that draws through KMS/DRM. Each directory holds one recipe, a `PKGBUILD` and the files beside it. Six of them are published on the AUR (Arch User Repository), each as the package of the same name: `vtium`, `vtium-git`, `vtium-terminfo`, `vtium-terminfo-git`, `vtium-fonts` and `vtium-full`. vtium keeps this repository as its submodule `packaging/arch`. vtium's [docs/install.md](https://github.com/vtium/vtium/blob/main/docs/install.md) says how to install the packages and give vtium a VT, and the comments in each `PKGBUILD` say what the package installs and how it builds.
 
 ## The recipes

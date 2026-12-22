@@ -2,7 +2,7 @@
 
 The [candidate workflow](.github/workflows/candidate.yml) runs on a manual request from `main`. The maintainer checks its packages in local virtual machines. A second [workflow](.github/workflows/draft.yml) can create a draft after the review. Neither workflow publishes a release.
 
-The draft workflow checks signatures with the [public release key](ci/release.gpg). Verify its full fingerprint `83D79080661E7F5635B09B93C01E523F29C7FE8E` against an independent record from the maintainer. Never use the disposable keys from the repository tests for a download. Enable immutable releases and protect the packaging tags before the first draft. Keep release credentials out of test jobs.
+The draft workflow checks signatures with the [public release key](ci/release.gpg). Verify its full fingerprint `83D79080661E7F5635B09B93C01E523F29C7FE8E` against the **Arch Linux** entry in the [official package signing fingerprints](https://packages.vtium.org/#signing-keys). Run `gpg --show-keys --fingerprint ci/release.gpg` and stop if any digit differs. Keep this link in the release notes. Never use the disposable keys from the repository tests for a download. Enable immutable releases and protect the packaging tags before the first draft. Keep release credentials out of test jobs.
 
 ## Build and test
 
