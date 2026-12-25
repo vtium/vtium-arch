@@ -132,7 +132,8 @@ unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
 unchanged "a draft release changes nothing" "$(run "$tmp/draft.json")"
 
-# A newer pre-release moves all six release recipes and the README.
+# A newer pre-release of vtium moves its six release recipes and the README,
+# and leaves vtium-config and vtium-tools alone.
 # A version no real release reaches, so it stays newer than whatever the
 # recipes build after each real bump.
 new=v9.0.0-alpha.1 new_pkgver=9.0.0alpha.1
@@ -356,6 +357,86 @@ err=$(./bump-release git-recipes 2>&1) && fail "a -git recipe with no pkgver() i
 	{ grep -qF "vtium-terminfo-git/PKGBUILD has no pkgver() function" <<<"$err" && [ "$(git status --porcelain)" = " M vtium-terminfo-git/PKGBUILD" ] &&
 		ok "a -git recipe with no pkgver() is refused and nothing changes" || fail "a -git recipe with no pkgver() is refused" "got: $err; $(git status --porcelain | tr '\n' ' ')"; }
 git checkout -q vtium-terminfo-git/PKGBUILD
+
+# vtium-config and vtium-tools each follow the releases of a repository of
+# their own. A stand-in gh records its arguments and answers with the status
+# in gh-status, and sums stands in for the release's SHA256SUMS.
+mkdir "$tmp/bin"
+cat >"$tmp/bin/gh" <<EOF
+#!/bin/bash
+printf '%s\\n' "\$*" >>'$tmp/gh-calls'
+echo 'the words gh prints'
+exit "\$(cat '$tmp/gh-status')"
+EOF
+chmod +x "$tmp/bin/gh"
+sum=$(printf 'the vendor archive' | sha256sum | cut -d' ' -f1)
+other=$(printf 'the source archive' | sha256sum | cut -d' ' -f1)
+commit=$(awk -v t="$new" '$1 == t { print $2 }' "$tmp/commits")
+# suite RECIPE: bump-release RECIPE in the clone, reset to where it started.
+suite() {
+	git reset -q --hard "$base"
+	git clean -qfdx
+	: >"$tmp/gh-calls"
+	PATH=$tmp/bin:$PATH VTIUM_RELEASES_JSON=$tmp/newer.json VTIUM_RELEASE_SUMS=$tmp/sums ./bump-release "$1"
+}
+for r in vtium-config vtium-tools; do
+	was=$(sed -n 's/^_tag=//p' "$r/PKGBUILD")
+	printf '%s  %s-%s.tar.gz\n%s  %s-%s-vendor.tar.zst\n%s  %s-%s-vendor.tar.zst.sha256\n' \
+		"$other" "$r" "${new#v}" "$sum" "$r" "${new#v}" "$other" "$r" "${new#v}" >"$tmp/sums"
+	echo 0 >"$tmp/gh-status"
+	out=$(suite "$r" 2>"$tmp/err") || fail "$r follows its own releases" "$(cat "$tmp/err")"
+	want="current=$was
+tag=$new
+pkgver=$new_pkgver
+prerelease=true
+url=https://github.com/vtium/vtium/releases/tag/$new
+recipes=$r"
+	[ "$out" = "$want" ] && ok "a release of $r prints the move of its recipe alone" || fail "a release of $r prints the move of its recipe alone" "got: $out"
+	[ "$(git status --porcelain | awk '{ print $2 }' | tr '\n' ' ')" = "$r/.SRCINFO $r/PKGBUILD " ] &&
+		ok "a release of $r changes that recipe alone" || fail "a release of $r changes that recipe alone" "$(git status --porcelain | tr '\n' ' ')"
+	[ "$(cd "$r" && makepkg --printsrcinfo)" = "$(cat "$r/.SRCINFO")" ] && ok "$r/.SRCINFO is what makepkg --printsrcinfo prints" || fail "$r/.SRCINFO" "it is not what makepkg --printsrcinfo prints"
+	got=$(sed -n 's/^	\(source\|sha256sums\) = //p' "$r/.SRCINFO")
+	want="$r::git+https://github.com/vtium/$r.git#tag=$new
+https://github.com/vtium/$r/releases/download/$new/$r-${new#v}-vendor.tar.zst
+allowed_signers
+SKIP
+$sum
+$(sha256sum "$r/allowed_signers" | cut -d' ' -f1)"
+	[ "$got" = "$want" ] && ok "$r builds $new, with the vendor archive at the SHA-256 of that release" ||
+		fail "$r builds $new, with the vendor archive at the SHA-256 of that release" "its sources and sums read: $got"
+	# The checksum counts only when the release workflow of that repository
+	# made it from the tag's commit.
+	call=$(sed "s|verify [^ ]*/SHA256SUMS |verify SHA256SUMS |" "$tmp/gh-calls")
+	[ "$call" = "attestation verify SHA256SUMS --repo vtium/$r --signer-workflow vtium/$r/.github/workflows/release-vendor.yml --source-ref refs/tags/$new --source-digest $commit --deny-self-hosted-runners" ] &&
+		ok "the bump of $r checks the attestation of SHA256SUMS" || fail "the bump of $r checks the attestation of SHA256SUMS" "gh was run as: $call"
+	git add -A
+	git commit -q -m "the bump of $r"
+	out=$(PATH=$tmp/bin:$PATH VTIUM_RELEASES_JSON=$tmp/newer.json VTIUM_RELEASE_SUMS=$tmp/sums ./bump-release "$r")
+	[ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "a second run for $r changes nothing" || fail "a second run for $r changes nothing" "it printed '$out'"
+	# vtium's own release leaves the bumped recipe where it is.
+	out=$(VTIUM_RELEASES_JSON=$tmp/ten.json ./bump-release)
+	[ -n "$out" ] && [ -z "$(git status --porcelain -- "$r")" ] && ok "a release of vtium leaves $r alone" || fail "a release of vtium leaves $r alone" "it printed '$out'"
+	echo 1 >"$tmp/gh-status"
+	if err=$(suite "$r" 2>&1); then
+		fail "a SHA256SUMS of $r that gh cannot verify is refused" "it passed"
+	elif grep -qF "gh cannot verify" <<<"$err" && [ -z "$(git status --porcelain)" ]; then
+		ok "a SHA256SUMS of $r that gh cannot verify is refused, and nothing changes"
+	else
+		fail "a SHA256SUMS of $r that gh cannot verify is refused" "got: $err; $(git status --porcelain | tr '\n' ' ')"
+	fi
+	echo 0 >"$tmp/gh-status"
+	sed -i "/-vendor.tar.zst$/d" "$tmp/sums"
+	if err=$(suite "$r" 2>&1); then
+		fail "a release of $r without a vendor archive is refused" "it passed"
+	elif grep -qF "has no line for $r-${new#v}-vendor.tar.zst" <<<"$err" && [ -z "$(git status --porcelain)" ]; then
+		ok "a release of $r without a vendor archive is refused, and nothing changes"
+	else
+		fail "a release of $r without a vendor archive is refused" "got: $err; $(git status --porcelain | tr '\n' ' ')"
+	fi
+done
+git reset -q --hard "$base"
+err=$(./bump-release vtium-fonts 2>&1) && fail "a name that is no upstream is refused" "it passed" ||
+	{ grep -qF "usage: bump-release" <<<"$err" && ok "a name that is no upstream is refused" || fail "a name that is no upstream is refused" "got: $err"; }
 
 if [ "$fails" = 0 ]; then
 	echo "test-bump-release: every case passed"
