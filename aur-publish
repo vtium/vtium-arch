@@ -12,7 +12,8 @@
 #   - DIR has no change that is not committed, since only commits are pushed;
 #   - the committed .SRCINFO is what makepkg --printsrcinfo prints, run with
 #     VTIUM_GIT_URL and VTIUM_GIT_BRANCH unset;
-#   - no checksum is a placeholder;
+#   - no checksum is a placeholder, and only a git source has SKIP in place
+#     of a checksum, since makepkg checks nothing that it downloads for SKIP;
 #   - each git source pinned to a tag names a tag its repository has, so a
 #     release package waits for its tag, and the tag carries an SSH
 #     signature that git verifies against DIR/allowed_signers alone, as the
@@ -84,6 +85,20 @@ if grep -E '^[[:space:]]*(md5|sha1|sha224|sha256|sha384|sha512|b2)sums = ' "$dir
 	grep -qiE '= (.*placeholder.*|.*fixme.*|.*todo.*|0+)$'; then
 	die "$dir/.SRCINFO holds a placeholder checksum; fill it in with updpkgsums once the source exists"
 fi
+
+# makepkg takes a source whose checksum is SKIP as it comes. A git source
+# needs no checksum, because git checks what it fetches and prepare() checks
+# the signature of a release tag. Any other source would build unchecked.
+unchecked=$(awk -F' = ' '
+	$1 ~ /^\tsource/ { sub(/^\tsource/, "", $1); src[$1, ++n[$1]] = $2 }
+	$1 ~ /^\t[a-z0-9]+sums/ {
+		i = ++m[$1]
+		sub(/^\t[a-z0-9]+sums/, "", $1)
+		if ($2 == "SKIP") skip[$1, i]
+	}
+	END { for (s in skip) if (src[s] !~ /^([^:]*::)?git\+/) print src[s] }' "$dir/.SRCINFO" | LC_ALL=C sort -u)
+[ -z "$unchecked" ] ||
+	die "$dir/.SRCINFO gives SKIP in place of a checksum for ${unchecked//$'\n'/ }; only a git source may have SKIP, so give the file's SHA-256"
 
 # A release recipe and its -git twin, such as vtium and vtium-git, share
 # their steps, and those must not drift apart. A recipe whose twin is not in

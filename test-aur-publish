@@ -228,6 +228,20 @@ git commit -q --allow-empty -am "a checksum of zeros"
 expect "holds a placeholder checksum" "a recipe with no release yet is refused" vtium-config
 git reset -q --hard HEAD~1
 
+# makepkg checks nothing about a download whose checksum is SKIP, so only a
+# git source may have it.
+sed -i "s/^            '[0-9a-f]\{64\}'\$/            'SKIP'/" vtium-config/PKGBUILD
+(cd vtium-config && makepkg --printsrcinfo >.SRCINFO)
+git commit -q -am "a vendor archive with no checksum"
+expect "gives SKIP in place of a checksum for https://github.com/vtium/vtium-config/releases/download/" \
+	"a download with SKIP for a checksum is refused" vtium-config
+git reset -q --hard HEAD~1
+sed -i "s/'NOTICES.txt'/'notices::NOTICES.txt'/; s/'7f3ce15b[0-9a-f]*'/'SKIP'/" vtium-fonts/PKGBUILD
+(cd vtium-fonts && makepkg --printsrcinfo >.SRCINFO)
+git commit -q -am "a local file with no checksum"
+expect "gives SKIP in place of a checksum for notices::NOTICES.txt;" "a local file with SKIP for a checksum is refused" vtium-fonts
+git reset -q --hard HEAD~1
+
 # What is pushed is what is committed, and .SRCINFO follows the PKGBUILD.
 echo "# uncommitted" >>vtium-git/PKGBUILD
 expect "has changes that are not committed" "an uncommitted change is refused" vtium-git
