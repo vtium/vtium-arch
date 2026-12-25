@@ -13,9 +13,12 @@
 # release. The trial tag is the recipes' present tag with .90 after it. It
 # sorts after that release and before the next one.
 #
-# Two things differ from the real recipes: allowed_signers names the scratch
-# key, and the first vtium that vtium-config and vtium-tools accept is the
-# trial's instead of 0.1.0alpha.19.
+# Two things can differ from the real recipes. allowed_signers names the
+# scratch key. And vtium-config and vtium-tools each name the oldest vtium
+# they accept. While the present release is older than that, as before
+# 0.1.0alpha.19, the trial's version takes its place there, so that the trial
+# packages install together. From then on both recipes keep the version they
+# name.
 #
 # Each recipe builds without a network, in a container that holds
 # only the packages the recipe names. The packages go to NEW_DIRECTORY/pkgs,
@@ -42,10 +45,22 @@ cd "$out/recipes"
 now=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
 trial=$now.90
 version=$(./bump-release pkgver "$trial")
-next=$(sed -n "s/.*'vtium>=\(.*\)'.*/\1/p" vtium-config/PKGBUILD)
-[[ $(vercmp "$version" "$(./bump-release pkgver "$now")") == 1 && $(vercmp "$version" "$next") == -1 ]] ||
-    die "$version does not sort between $now and $next"
-echo "$version sorts after $(./bump-release pkgver "$now") and before $next" | tee "$out/inputs.txt"
+present=$(./bump-release pkgver "$now")
+[[ $(vercmp "$version" "$present") == 1 ]] || die "$version does not sort after $present"
+echo "$version sorts after $present" | tee "$out/inputs.txt"
+# vtium-config depends on vtium>=FLOOR, and vtium-tools conflicts with
+# vtium<FLOOR.
+for recipe in vtium-config vtium-tools; do
+    floor=$(sed -n "s/.*'vtium[<>]=\{0,1\}\([^']*\)'.*/\1/p" "$recipe/PKGBUILD")
+    [[ $floor =~ ^[0-9a-z.]+$ ]] || die "$recipe/PKGBUILD does not name the oldest vtium it accepts"
+    if [[ $(vercmp "$present" "$floor") == -1 ]]; then
+        [[ $(vercmp "$version" "$floor") == -1 ]] || die "$version does not sort before $floor, which $recipe asks for"
+        sed -i "s/\('vtium[<>]=\{0,1\}\)$floor'/\1$version'/" "$recipe/PKGBUILD"
+        echo "$recipe accepts vtium from $version on, in place of $floor" | tee -a "$out/inputs.txt"
+    else
+        echo "$recipe accepts vtium from $floor on" | tee -a "$out/inputs.txt"
+    fi
+done
 
 ssh-keygen -q -t ed25519 -N '' -C trial -f "$out/key"
 printf 'trial@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$out/key.pub")" >"$out/allowed_signers"
@@ -54,7 +69,6 @@ for signers in */allowed_signers; do
     sed -i "s/$(sha256sum <"$signers" | cut -c1-64)/$(sha256sum <"$out/allowed_signers" | cut -c1-64)/" "$dir/PKGBUILD"
     cp "$out/allowed_signers" "$signers"
 done
-sed -i "s/$next'/$version'/" vtium-config/PKGBUILD vtium-tools/PKGBUILD
 
 # The trial's files carry no attestation, so gh only says so.
 printf '#!/bin/sh\necho "build-suite: the trial files carry no attestation" >&2\n' >"$out/bin/gh"
