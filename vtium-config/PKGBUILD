@@ -30,11 +30,12 @@ license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause')
 # checks a configuration with vtium itself. From 0.1.0-alpha.19 on, the
 # vtium package leaves these files to this one. The other console packages
 # provide vtium at their own version, so each of them meets the dependency.
-depends=('glibc' 'libgcc' 'libxkbcommon' 'systemd-libs'
-         'vtium>=0.1.0alpha.19')
+depends=('glibc' 'libgcc' 'vtium>=0.1.0alpha.19')
 optdepends=('libglvnd: libEGL.so.1, which draws the previews of effects'
             'mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards')
-makedepends=('cargo' 'git' 'openssh')
+# vtium's crates name libudev and libxkbcommon to the linker. The finished
+# program calls neither, so it links to neither.
+makedepends=('cargo' 'git' 'openssh' 'libxkbcommon' 'systemd-libs')
 options=('!debug')
 # makepkg unpacks the vendor archive in $srcdir, beside the source tree.
 # cargo reads the .cargo/config.toml of a parent folder too, so it finds the

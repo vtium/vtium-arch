@@ -12,10 +12,10 @@ pkgbase = vtium-config
 	makedepends = cargo
 	makedepends = git
 	makedepends = openssh
+	makedepends = libxkbcommon
+	makedepends = systemd-libs
 	depends = glibc
 	depends = libgcc
-	depends = libxkbcommon
-	depends = systemd-libs
 	depends = vtium>=0.1.0alpha.19
 	optdepends = libglvnd: libEGL.so.1, which draws the previews of effects
 	optdepends = mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards

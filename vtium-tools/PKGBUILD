@@ -109,7 +109,7 @@ package_vtium-tools() {
     "$srcdir/vendor/vtium-LICENSE" "$srcdir/vendor/vtium-COPYING"
 }
 
-# The link /usr/bin/vt alone. pacman refuses to install it beside another
+# The link /usr/bin/vt alone, with the license. pacman refuses to install it beside another
 # package that owns /usr/bin/vt.
 package_vtium-tools-vt() {
   pkgdesc='The command vt, the short name of vtium-tools'
@@ -117,4 +117,5 @@ package_vtium-tools-vt() {
   depends=('vtium-tools')
   install -d "$pkgdir/usr/bin"
   ln -s vtium-tools "$pkgdir/usr/bin/vt"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$srcdir/vtium-tools/LICENSE"
 }
