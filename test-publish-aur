@@ -184,6 +184,26 @@ git checkout -q vtium-full/.SRCINFO
 	ok "a dependency on vtium-tools-vt waits for the recipe vtium-tools" ||
 	fail "a dependency on vtium-tools-vt waits for the recipe vtium-tools" "exit $code, pushes $(pushes): $out"
 
+# A push that fails holds back each later recipe that depends on it.
+# aur-publish refuses a recipe with a change that is not committed.
+aur behind same same same same empty empty empty empty behind empty empty
+for d in vtium-config vtium-tools; do
+	echo "# not committed" >>"$d/PKGBUILD"
+	run
+	git checkout -q "$d/PKGBUILD"
+	[ "$code" != 0 ] && [[ $(pushes) == "vtium vtium-"* && $(pushes) != *"$d "* && $(pushes) != *vtium-full* ]] &&
+		has "::error::publish-aur holds vtium-full back, because it depends on $d, which did not reach the AUR in this run." &&
+		ok "vtium-full is held back once the push of $d fails" ||
+		fail "vtium-full is held back once the push of $d fails" "exit $code, pushes $(pushes): $out"
+done
+echo "# not committed" >>vtium/PKGBUILD
+run
+git checkout -q vtium/PKGBUILD
+[ "$code" != 0 ] && [ "$(pushes)" = "vtium-tools " ] && has "::error::publish-aur holds vtium-config back, because it depends on vtium, which" &&
+	has "::error::publish-aur holds vtium-full back, because it depends on vtium vtium-config, which" &&
+	ok "a failed push of vtium holds back vtium-config, and both hold back vtium-full" ||
+	fail "a failed push of vtium holds back vtium-config, and both hold back vtium-full" "exit $code, pushes $(pushes): $out"
+
 # A terminfo push that fails after its console went fails the run, naming
 # the gap. aur-publish refuses a recipe with a change that is not committed.
 aur same behind same behind same empty empty empty empty same same same

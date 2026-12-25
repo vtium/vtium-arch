@@ -35,8 +35,10 @@
 # depends on, so the AUR never offers it before them. publish-aur pushes
 # no recipe whose dependencies in this repository (vtium's on vtium-terminfo,
 # for one) are neither up to date on the AUR nor about to be pushed in this
-# run, and it fails the run when a recipe reached the AUR but one of those
-# dependencies did not.
+# run. When a push fails, publish-aur also holds back each later recipe that
+# depends on it, so the AUR never offers vtium-full without vtium-config. A
+# terminfo recipe goes after its console, so when its push fails, the console
+# is on the AUR already, and publish-aur fails the run and names the gap.
 #
 # publish-aur tries every recipe, and fails at the end if a push failed, a
 # recipe was held back for its dependencies, or a dependency did not follow.
@@ -172,6 +174,15 @@ unset AUR_SSH_KEY
 
 pushed=()
 for d in "${push[@]}"; do
+	missing=
+	for dep in $(local_deps "$d"); do
+		[ "${state[$dep]}" != failed ] || missing+=" $dep"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::publish-aur holds $d back, because it depends on$missing, which did not reach the AUR in this run."
+		state[$d]=failed failed+=("$d")
+		continue
+	fi
 	echo "::group::aur-publish ${dry:+--dry-run }$d"
 	if ./aur-publish ${dry:+--dry-run} "$d"; then
 		echo "::endgroup::"
