@@ -1,0 +1,44 @@
+#!/bin/bash
+# Install, upgrade and remove the packages that ci/build-suite built, each
+# scenario in a clean Arch container of its own.
+#
+#   ci/check-suite BUILD_DIRECTORY OLD_PACKAGES [SCENARIO...]
+#
+# OLD_PACKAGES is a folder with the published packages to upgrade from:
+# vtium and vtium-terminfo, and vtium-full with vtium-fonts for the scenario
+# upgrade-full. ci/suite-runtime holds the scenarios and says what each one
+# checks. The containers have no network. Arch's own packages come from a
+# cache that the image downloads first, and none of them is installed yet.
+set -euo pipefail
+die() { echo "check-suite: $*" >&2; exit 1; }
+[[ $# -ge 2 ]] || die 'usage: ci/check-suite BUILD_DIRECTORY OLD_PACKAGES [SCENARIO...]'
+build=$(realpath -e -- "$1")
+old=$(realpath -e -- "$2")
+scenarios=("${@:3}")
+cd "$(dirname "$0")/.."
+[[ ${#scenarios[@]} -gt 0 ]] || mapfile -t scenarios < <(sed -n 's/^scenario_\([a-z_]*\)() {.*/\1/p' ci/suite-runtime | tr _ -)
+date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
+base=$(sed -n 's/^base=\(archlinux@sha256:[0-9a-f]*\)$/\1/p' ci/check-binaries)
+[[ $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ && $base == archlinux@sha256:* ]] || die 'unknown Arch archive date or base image'
+needs=$(sed -n 's/^\tdepends = \([^<>=:]*\).*/\1/p' "$build"/recipes/*/.SRCINFO | grep -v '^vtium' | sort -u | tr '\n' ' ')
+image=$(docker build -q - <<DOCKERFILE
+FROM $base
+RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm
+RUN pacman -Sw --noconfirm $needs
+DOCKERFILE
+)
+jobs=$(ci/binary-jobs)
+mkdir -p "$build/checks"
+failed=()
+for scenario in "${scenarios[@]}"; do
+    log=$build/checks/$scenario.log
+    if docker run --rm --network none --cpus "$jobs" -v "$build/pkgs:/pkgs:ro" -v "$old:/old:ro" \
+        -v "$PWD/ci/suite-runtime:/suite-runtime:ro" "$image" bash /suite-runtime "$scenario" >"$log" 2>&1; then
+        echo "ok   $scenario"
+    else
+        echo "FAIL $scenario, $log ends with:"
+        tail -15 "$log" | sed 's/^/       /'
+        failed+=("$scenario")
+    fi
+done
+[[ ${#failed[@]} == 0 ]] || die "failed: ${failed[*]}"

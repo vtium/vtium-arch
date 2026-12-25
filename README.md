@@ -162,6 +162,20 @@ Use a trusted build and test directory. The second command checks the run ID and
 
 Run `./test-prepare-download` to check a missing pass, a stale run ID, a changed package, and a mismatched manifest without booting a guest.
 
+## Rehearsing the packages before a release
+
+`ci/build-suite` builds the recipes from commits that have no release yet, and `ci/check-suite` installs the result. Neither one publishes anything. Both need Docker, and the first also needs Arch Linux and cargo. Name a clone of each repository. Its `HEAD` stands in for the next release:
+
+```sh
+VTIUM_TREE=../vtium VTIUM_CONFIG_TREE=../vtium-config VTIUM_TOOLS_TREE=../vtium-tools \
+    ci/build-suite /tmp/vtium-suite
+ci/check-suite /tmp/vtium-suite /tmp/published
+```
+
+`ci/build-suite` makes the release files as each repository's release workflow does, signs a tag with a scratch key, and lets `./bump-release` write the tag and the checksums into a copy of the committed recipes. Each recipe then builds with no network, in a container that holds only the packages it names, and `namcap` checks the packages. Name recipes after the directory to build only those. The trial version is the present release's with `.90` after it, which `vercmp` sorts after that release and before the next.
+
+`ci/check-suite` runs each scenario of [`ci/suite-runtime`](ci/suite-runtime) in a clean container: the console alone, everything through `vtium-full`, an upgrade that keeps changed settings, and a machine where another package owns `/usr/bin/vt`. The second folder holds the published packages to upgrade from: `vtium` and `vtium-terminfo` from the [releases of this repository](https://github.com/vtium/vtium-arch/releases), and your own builds of the published `vtium-fonts` and `vtium-full` recipes.
+
 ## Publishing and testing by hand
 
 `aur-publish` pushes one recipe's history to its AUR repository under the SSH key of whoever runs it, and its header lists every check it makes first. The history is the one `./aur-history DIR` prints: the recipe's own history, split out of this repository, with `keys/ssh/` left out of the commits from 4250b3c on that held it. The commits the AUR already holds stay the same, so each push is a fast-forward. `aur-publish` refuses any commit that the AUR's rules for a commit's tree refuse, so `--dry-run` shows such a failure before a push. Publish `vtium` before `vtium-terminfo`, and `vtium-git` before `vtium-terminfo-git`, since the console recipes built the terminfo packages before those had recipes of their own. Publish `vtium-config` after `vtium`, and `vtium-full` last, so that the AUR never offers either before the packages it depends on.

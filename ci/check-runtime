@@ -44,6 +44,10 @@ grep -Fx "vtium ${2#v}" /tmp/version
 grep -Fx "revision $2" /tmp/version
 grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' /tmp/version
 vtium check-config
+# The configuration tool and the clipboard tool have packages of their own.
+for name in vtium-config vtcfg vtium-clipboard vticlip; do
+    [[ ! -e /usr/bin/$name ]]
+done
 infocmp -x xterm-vtium >/dev/null
 infocmp -x vtium >/dev/null
 getent passwd vtium vtium-session vtium-image

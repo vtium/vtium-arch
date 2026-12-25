@@ -1,0 +1,162 @@
+#!/bin/bash
+# Rehearse the packages of vtium, vtium-config and vtium-tools before their
+# releases exist. Never sign with a real key, upload or publish.
+#
+#   VTIUM_TREE=DIR VTIUM_CONFIG_TREE=DIR VTIUM_TOOLS_TREE=DIR \
+#       ci/build-suite NEW_DIRECTORY [RECIPE...]
+#
+# Each tree is a clone of that repository, and its HEAD stands in for the
+# next release. The script makes the release files there, as the release
+# workflow does, and signs a tag with a scratch key in a copy of the clone.
+# It then runs this checkout's committed bump-release on a copy of the
+# recipes, so the tag and the checksums arrive the way they will at the
+# release. The trial tag is the recipes' present tag with .90 after it. It
+# sorts after that release and before the next one.
+#
+# Two things differ from the real recipes: allowed_signers names the scratch
+# key, and the first vtium that vtium-config and vtium-tools accept is the
+# trial's instead of 0.1.0alpha.19.
+#
+# Each recipe builds without a network, in a container that holds
+# only the packages the recipe names. The packages go to NEW_DIRECTORY/pkgs,
+# where ci/check-suite installs them. RECIPE names the recipes to build, in
+# place of all of them. Needs Arch Linux, Docker, and cargo.
+set -euo pipefail
+die() { echo "build-suite: $*" >&2; exit 1; }
+
+[[ $# -ge 1 ]] || die 'usage: ci/build-suite NEW_DIRECTORY [RECIPE...]'
+mkdir -m700 -- "$1" || die 'choose a new directory for each build'
+out=$(realpath -- "$1")
+recipes=("${@:2}")
+top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+cd "$top"
+declare -A tree=([vtium]=${VTIUM_TREE:?} [vtium-config]=${VTIUM_CONFIG_TREE:?} [vtium-tools]=${VTIUM_TOOLS_TREE:?})
+# git reads none of the user's configuration, so it signs with the scratch
+# key and asks for no passphrase.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_COMMITTER_NAME=trial GIT_COMMITTER_EMAIL=trial@example.com
+mkdir "$out"/{bin,inputs,files,build,pkgs,logs}
+
+git clone -q "$top" "$out/recipes"
+cd "$out/recipes"
+now=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
+trial=$now.90
+version=$(./bump-release pkgver "$trial")
+next=$(sed -n "s/.*'vtium>=\(.*\)'.*/\1/p" vtium-config/PKGBUILD)
+[[ $(vercmp "$version" "$(./bump-release pkgver "$now")") == 1 && $(vercmp "$version" "$next") == -1 ]] ||
+    die "$version does not sort between $now and $next"
+echo "$version sorts after $(./bump-release pkgver "$now") and before $next" | tee "$out/inputs.txt"
+
+ssh-keygen -q -t ed25519 -N '' -C trial -f "$out/key"
+printf 'trial@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$out/key.pub")" >"$out/allowed_signers"
+for signers in */allowed_signers; do
+    dir=${signers%/*}
+    sed -i "s/$(sha256sum <"$signers" | cut -c1-64)/$(sha256sum <"$out/allowed_signers" | cut -c1-64)/" "$dir/PKGBUILD"
+    cp "$out/allowed_signers" "$signers"
+done
+sed -i "s/$next'/$version'/" vtium-config/PKGBUILD vtium-tools/PKGBUILD
+
+# The trial's files carry no attestation, so gh only says so.
+printf '#!/bin/sh\necho "build-suite: the trial files carry no attestation" >&2\n' >"$out/bin/gh"
+chmod +x "$out/bin/gh"
+printf '[{"tag_name":"%s","prerelease":true,"draft":false,"html_url":"trial"}]\n' "$trial" >"$out/releases.json"
+for name in vtium vtium-config vtium-tools; do
+    src=$out/inputs/$name
+    git clone -q --bare --no-local "${tree[$name]}" "$src"
+    git -C "$src" remote set-url origin "https://github.com/vtium/$name.git"
+    commit=$(git -C "${tree[$name]}" rev-parse HEAD)
+    # The -git recipes build the branch main.
+    git -C "$src" update-ref refs/heads/main "$commit"
+    git -C "$src" -c gpg.format=ssh -c user.signingkey="$out/key" tag -s -m trial "$trial" "$commit"
+    echo "$name $commit" | tee -a "$out/inputs.txt"
+    files=$out/files/$name
+    if [[ $name == vtium ]]; then
+        goal=(vendor-archive VENDOR_DIR="$files" VENDOR_VERSION="${trial#v}")
+    else
+        goal=(release-files RELEASE_DIR="$files" VERSION="${trial#v}")
+    fi
+    make -C "${tree[$name]}" "${goal[@]}" >"$out/logs/$name-files.log" 2>&1 ||
+        { tail -20 "$out/logs/$name-files.log"; die "no release files for $name"; }
+    (cd "$files" && sha256sum --check --strict --quiet SHA256SUMS)
+    ln "$files/$name-${trial#v}-vendor.tar.zst" "$out/inputs/"
+
+    echo "$trial $commit" >"$out/commits"
+    upstream=()
+    [[ $name == vtium ]] || upstream=("$name")
+    PATH=$out/bin:$PATH VTIUM_RELEASES_JSON=$out/releases.json VTIUM_TAG_COMMITS=$out/commits \
+        VTIUM_RELEASE_SUMS=$files/SHA256SUMS ./bump-release "${upstream[@]}" | tee "$out/logs/$name-bump.log"
+done
+git diff >"$out/recipes.diff"
+
+# Everything makepkg would download that is not made above. It checks each
+# file against the recipe's SHA-256. VTIUM_ARCH_SOURCES names a folder that
+# may hold them already.
+while read -r source; do
+    url=${source#*::}
+    file=${source%%::*}
+    file=${file##*/}
+    [[ ! -e $out/inputs/$file ]] || continue
+    if [[ -n ${VTIUM_ARCH_SOURCES-} && -f $VTIUM_ARCH_SOURCES/$file ]]; then
+        cp -- "$VTIUM_ARCH_SOURCES/$file" "$out/inputs/$file"
+    else
+        curl --retry 3 -fsSL "$url" -o "$out/inputs/$file"
+    fi
+done < <(sed -n 's/^\tsource = \(.*https\{0,1\}:.*\)/\1/p' -- */.SRCINFO | grep -v 'git+' | sort -u)
+
+date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
+image=$(awk '$1=="image:" {print $2; exit}' .github/workflows/build.yml)
+[[ $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ && $image =~ ^archlinux:base-devel@sha256:[0-9a-f]{64}$ ]] ||
+    die 'cannot find the pinned Arch archive or builder in build.yml'
+jobs=$("$top/ci/binary-jobs")
+[[ ${#recipes[@]} -gt 0 ]] || mapfile -t recipes < <(printf '%s\n' */PKGBUILD | cut -d/ -f1)
+# image PACKAGE...: the pinned Arch with PACKAGEs and an ordinary user.
+image() {
+    docker build -q - <<DOCKERFILE
+FROM $image
+RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm
+RUN useradd -u $(id -u) -M builder
+RUN pacman -S --noconfirm --needed $*
+DOCKERFILE
+}
+all=
+for recipe in "${recipes[@]}"; do
+    # What the recipe names, apart from this repository's own packages. An
+    # arch=any recipe compiles nothing, so its dependencies stay out.
+    kinds=makedepends
+    grep -qx $'\tarch = any' <(sed '/^$/q' "$recipe/.SRCINFO") || kinds='makedepends\|depends'
+    needs=$(sed -n "s/^\t\($kinds\) = \([^<>=:]*\).*/\2/p" "$recipe/.SRCINFO" | grep -v '^vtium' | sort -u | tr '\n' ' ' || true)
+    all+=" $needs"
+    # shellcheck disable=SC2086 # one package a word
+    image git $needs >"$out/logs/$recipe.id"
+    # vtium's recipes fetch their crates in prepare(). The vendor archive
+    # stands in for the network, one folder above the recipe, as in
+    # ci/build-binaries.
+    mkdir "$out/build/$recipe"
+    cp -R "$recipe" "$out/build/$recipe/"
+    case $recipe in
+    vtium | vtium-git | vtium-minspec*) tar --zstd -xf "$out/inputs/vtium-${trial#v}-vendor.tar.zst" -C "$out/build/$recipe" ;;
+    esac
+    echo "build-suite: $recipe, with $needs"
+    # -d skips the check for this repository's own packages.
+    docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \
+        -v "$out/build/$recipe:/build" -v "$out/inputs:/sources" -v "$out/pkgs:/pkgs" \
+        -w "/build/$recipe" -e HOME=/build -e SRCDEST=/sources -e PKGDEST=/pkgs \
+        -e CARGO_BUILD_JOBS="$jobs" -e CARGO_NET_OFFLINE=true "$(cat "$out/logs/$recipe.id")" \
+        nice -n 19 makepkg -d --holdver --noconfirm >"$out/logs/$recipe.log" 2>&1 ||
+        { tail -40 "$out/logs/$recipe.log"; die "$recipe did not build"; }
+done
+
+# namcap looks up the package of each library, so it needs them installed.
+# shellcheck disable=SC2086 # one package a word
+lint=$(image namcap $all)
+docker run --rm --network none -v "$out/pkgs:/pkgs:ro" -w /pkgs "$lint" \
+    bash -c 'namcap ./*.pkg.tar.zst' | tee "$out/logs/namcap.log"
+# The errors that ci/RECIPE/.namcap-allow accepts, each for its own packages.
+for allow in "$top"/ci/*/.namcap-allow; do
+    name=$(basename "$(dirname "$allow")")
+    sed -n "/^[[:space:]]*\(#\|\$\)/!s/^/^$name[a-z-]* E: /p" "$allow"
+done >"$out/logs/namcap.allow"
+if grep ' E: ' "$out/logs/namcap.log" | grep -vE -f "$out/logs/namcap.allow"; then
+    die 'namcap reports the errors above'
+fi
+(cd "$out/pkgs" && sha256sum -- *.pkg.tar.zst) | tee -a "$out/inputs.txt"

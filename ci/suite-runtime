@@ -1,0 +1,196 @@
+#!/bin/bash
+# The scenarios of ci/check-suite. Each one runs as root in a fresh Arch
+# container, with the trial packages in /pkgs and the published ones in /old.
+# pacman reads the trial packages as a repository, so it resolves their
+# dependencies the way an AUR helper does.
+set -euo pipefail
+[[ -f /.dockerenv && -d /pkgs && $# == 1 ]] || exit 1
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+# is CHECK WANT GOT
+is() { [[ $2 == "$3" ]] || fail "$1: wanted '$2', got '$3'"; echo "checked: $1"; }
+same() { [[ $(sha256sum <"$1") == "$(sha256sum <"$2")" ]]; }
+has() { grep -qF -- "$2" <<<"$3" || fail "$1: no '$2' in: $3"; echo "checked: $1"; }
+lacks() { ! grep -qF -- "$2" <<<"$3" || fail "$1: '$2' in: $3"; echo "checked: $1"; }
+ours() { pacman -Qq | grep '^vtium' | tr '\n' ' ' || true; }
+absent() { local f; for f in "$@"; do [[ ! -e $f && ! -L $f ]] || fail "$f exists"; done; echo "checked: absent: $*"; }
+install() { pacman -S --noconfirm "$@" 2>&1 | tee /tmp/log; }
+# Every path outside pacman's own records and the kernel's file systems.
+paths() {
+    find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /tmp -o -path /srv \
+        -o -path /var/lib/pacman -o -path /var/cache -o -path /var/log -o -path /pkgs -o -path /old \) -prune \
+        -o -print | LC_ALL=C sort
+}
+# left WANT...: exactly the files WANT are left of what came since `before`.
+left() {
+    paths >/tmp/after
+    # Arch's own packages and hooks leave other files, such as the backups of
+    # /etc/passwd. Every path of ours has vt in it.
+    is 'what a removal leaves' "$(printf '%s\n' "$@")" \
+        "$(LC_ALL=C comm -13 /tmp/before /tmp/after | grep -i vt || true)"
+}
+
+mkdir /srv/trial
+cp /pkgs/*.pkg.tar.zst /srv/trial/
+repo-add -q /srv/trial/trial.db.tar.gz /srv/trial/*.pkg.tar.zst
+printf '[trial]\nSigLevel = Optional TrustAll\nServer = file:///srv/trial\n' >>/etc/pacman.conf
+cp -L /srv/trial/trial.db /var/lib/pacman/sync/trial.db
+trial=$(pacman -Si trial/vtium | awk '$1 == "Version" { print $3 }')
+suite=(/usr/bin/{vtium-config,vtcfg,vtium-clipboard,vticlip,vt,vtium-tools})
+
+# A person's own settings, as the scenarios of an upgrade find them.
+settings() {
+    printf 'palette=solarized\nno-hwaccel\nfont-size=20\n' >/etc/vtium/vtium.conf
+    printf '%s\n' '# my own list' /usr/share/vtium/fonts/CulletMono-Regular.ttf \
+        /usr/share/vtium/fonts/CulletMono-Bold.ttf \
+        -/usr/share/vtium/palettes/dracula.palette >/etc/vtium/batch.conf
+    cp /etc/vtium/vtium.conf /tmp/vtium.conf
+    cp /etc/vtium/batch.conf /tmp/batch.conf
+    echo '# my own line' >>/etc/vtium/fonts/console/terminus.vtfrit
+}
+kept() {
+    same /tmp/vtium.conf /etc/vtium/vtium.conf || fail 'vtium.conf changed'
+    is 'no line of batch.conf is lost' '' "$(grep -vxFf /etc/vtium/batch.conf /tmp/batch.conf || true)"
+    [[ ! -e /etc/vtium/batch.conf.bak ]] || same /tmp/batch.conf /etc/vtium/batch.conf.bak || fail 'the backup differs'
+    grep -qx '# my own line' /etc/vtium/fonts/console/terminus.vtfrit || fail 'the edited font set is lost'
+    echo 'checked: vtium.conf, batch.conf and an edited font set survive'
+}
+
+# The console alone: no configuration tool and no tools, with a vtium.conf
+# written by hand. The removal leaves that file alone.
+scenario_console_alone() {
+    paths >/tmp/before
+    install vtium
+    is 'vtium brings its terminfo entry alone' 'vtium vtium-terminfo ' "$(ours)"
+    absent "${suite[@]}" /usr/share/man/man1/{vtium-config,vtcfg,vtium-clipboard,vticlip}.1.gz
+    has 'pacman names vtium-config' 'vtium-config: the configuration tool' "$(cat /tmp/log)"
+    has 'pacman names vtium-tools' 'vtium-tools: small terminal programs' "$(cat /tmp/log)"
+    vtium --version
+    printf 'palette=solarized\nno-hwaccel\nfont-size=20\n' >/etc/vtium/vtium.conf
+    vtium check-config
+    echo 'pallete=solarized' >>/etc/vtium/vtium.conf
+    ! vtium check-config || fail 'check-config accepts a key that does not exist'
+    sed -i '$d' /etc/vtium/vtium.conf
+    local said status=0
+    said=$(vtium config 2>&1) || status=$?
+    echo "vtium config: status $status: $said"
+    is 'the status of vtium config without the tool' 1 "$status"
+    has 'vtium config names what is missing' /usr/bin/vtium-config "$said"
+    vtium activate-shipped
+    pacman -Rns --noconfirm vtium
+    left /etc/vtium /etc/vtium/vtium.conf
+}
+
+# vtium-full brings everything, each program answers, and the removal of it
+# all leaves nothing.
+scenario_everything() {
+    paths >/tmp/before
+    install vtium-full
+    is 'vtium-full brings everything' \
+        'vtium vtium-config vtium-fonts vtium-full vtium-terminfo vtium-tools vtium-tools-vt ' "$(ours)"
+    # shellcheck disable=SC2046 # one package a word
+    pacman -Qk $(ours)
+    local name
+    for name in vtium-config vtcfg vtium-tools vt vtium-clipboard vticlip; do "$name" --version; done
+    vtium config --version
+    has 'vt help copy says how to copy' 'vt copy' "$(vt help copy)"
+    # vtium-config refuses to run as root.
+    useradd -m person
+    su person -c 'vtium-config active' >/tmp/active
+    grep -q ^font /tmp/active || fail 'vtium-config lists no active font'
+    userdel -r person
+    pacman -Rns --noconfirm vtium-full vtium-tools-vt vtium-config
+    is 'nothing of ours stays installed' '' "$(ours)"
+    left
+}
+
+# The published packages, with changed settings, upgraded to the trial.
+# Nothing conflicts, the settings stay, and the message names vtium-config.
+scenario_upgrade() {
+    paths >/tmp/before
+    pacman -U --noconfirm /old/vtium-[0-9]*.pkg.tar.zst /old/vtium-terminfo-*.pkg.tar.zst >/tmp/old.log
+    ls -l "${suite[@]}" || true
+    settings
+    pacman -Su --noconfirm 2>&1 | tee /tmp/log
+    is 'the upgrade installs vtium at the trial version' "vtium $trial" "$(pacman -Q vtium)"
+    is 'the upgrade adds no package' 'vtium vtium-terminfo ' "$(ours)"
+    absent "${suite[@]}"
+    has 'the message says so' '==> vtium-config, also named vtcfg, is a package of its own now, so this' "$(cat /tmp/log)"
+    has 'the message has the command' 'yay -S vtium-config' "$(cat /tmp/log)"
+    lacks 'activate-shipped works' 'vtium could not activate' "$(cat /tmp/log)"
+    kept
+    vtium check-config || [[ $? == 6 ]]
+    # What the message says to type, which yay turns into this.
+    install vtium-config vtium-tools
+    vtcfg --version
+    vticlip --version
+    kept
+    # The person's files stay, the edited font set as .pacsave. vtium's
+    # record of what it shipped stays beside batch.conf, which it explains.
+    pacman -Rs --noconfirm vtium vtium-terminfo vtium-config vtium-tools
+    left /etc/vtium /etc/vtium/batch.conf /etc/vtium/batch.conf.bak /etc/vtium/fonts /etc/vtium/fonts/console \
+        /etc/vtium/fonts/console/terminus.vtfrit.pacsave /etc/vtium/vtium.conf /var/lib/vtium /var/lib/vtium/shipped.conf
+}
+
+# A person installs the new packages first, over the published vtium.
+scenario_new_packages_first() {
+    pacman -U --noconfirm /old/vtium-[0-9]*.pkg.tar.zst /old/vtium-terminfo-*.pkg.tar.zst >/tmp/old.log
+    settings
+    # vtium-config needs the newer vtium, so pacman upgrades it as well.
+    install vtium-config
+    is 'vtium-config upgrades vtium' "vtium $trial" "$(pacman -Q vtium)"
+    vtium-config --version
+    kept
+    # vtium-tools does not go in beside a vtium that owns its names.
+    pacman -Rdd --noconfirm vtium vtium-terminfo vtium-config
+    pacman -U --noconfirm /old/vtium-[0-9]*.pkg.tar.zst /old/vtium-terminfo-*.pkg.tar.zst >/tmp/old.log
+    ! install vtium-tools || fail 'vtium-tools installs beside the published vtium'
+    has 'pacman says why' 'are in conflict' "$(cat /tmp/log)"
+}
+
+# The published vtium-full, upgraded to the trial in one step.
+scenario_upgrade_full() {
+    paths >/tmp/before
+    pacman -U --noconfirm /old/vtium-*.pkg.tar.zst >/tmp/old.log
+    is 'the published packages' 'vtium vtium-fonts vtium-full vtium-terminfo ' "$(ours)"
+    settings
+    pacman -Su --noconfirm 2>&1 | tee /tmp/log
+    is 'the upgrade of vtium-full brings everything' \
+        'vtium vtium-config vtium-fonts vtium-full vtium-terminfo vtium-tools vtium-tools-vt ' "$(ours)"
+    # shellcheck disable=SC2046 # one package a word
+    pacman -Qk $(ours)
+    vtium config --version
+    vtium-clipboard --version
+    kept
+}
+
+# Another program owns /usr/bin/vt. vtium-tools goes in beside it, and only
+# the package that holds the link is refused.
+scenario_vt_taken() {
+    mkdir -p /tmp/other/usr/bin
+    printf '#!/bin/sh\necho another vt\n' >/tmp/other/usr/bin/vt
+    chmod +x /tmp/other/usr/bin/vt
+    printf 'pkgname = other-vt\npkgbase = other-vt\npkgver = 1-1\npkgdesc = owns vt\nurl = trial\nbuilddate = 1\npackager = trial\nsize = 1\narch = any\n' >/tmp/other/.PKGINFO
+    bsdtar -C /tmp/other -cf /tmp/other-vt-1-1-any.pkg.tar .PKGINFO usr
+    pacman -U --noconfirm /tmp/other-vt-1-1-any.pkg.tar
+    install vtium-tools
+    is 'vtium-tools stands alone' 'vtium-tools ' "$(ours)"
+    is 'vt is still the other program' 'another vt' "$(vt)"
+    vtium-tools --version
+    ! install vtium-tools-vt || fail 'vtium-tools-vt replaces the vt of another package'
+    has 'pacman names the file' '/usr/bin/vt exists in filesystem (owned by other-vt)' "$(cat /tmp/log)"
+    is 'vt is still the other program' 'another vt' "$(vt)"
+    pacman -Rns --noconfirm other-vt
+    install vtium-tools-vt
+    vt --version
+}
+
+# The smallest console meets the dependency of vtium-config.
+scenario_minspec() {
+    install vtium-minspec vtium-config
+    is 'vtium-minspec takes the place of vtium' 'vtium-config vtium-minspec vtium-terminfo ' "$(ours)"
+    vtium config --version
+}
+
+"scenario_${1//-/_}"
+echo "$1 passed"
