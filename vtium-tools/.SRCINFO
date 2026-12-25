@@ -1,0 +1,28 @@
+pkgbase = vtium-tools
+	pkgdesc = Small terminal programs, run as vt: a markdown reader, an ANSI art viewer and a clipboard tool
+	pkgver = 0
+	pkgrel = 1
+	url = https://github.com/vtium/vtium-tools
+	arch = x86_64
+	license = MIT
+	makedepends = cargo
+	makedepends = git
+	makedepends = openssh
+	options = !debug
+	source = vtium-tools::git+https://github.com/vtium/vtium-tools.git#tag=v0
+	source = https://github.com/vtium/vtium-tools/releases/download/v0/vtium-tools-0-vendor.tar.zst
+	source = allowed_signers
+	sha256sums = SKIP
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+	sha256sums = b78fdfa9ffe47c73062cbe69f711c350f20fe5a5847e1f6efd6f4670eddbfaa8
+
+pkgname = vtium-tools
+	depends = glibc
+	depends = libgcc
+	optdepends = vtium-tools-vt: the command vt, the short name of vtium-tools
+	conflicts = vtium<0.1.0alpha.19
+
+pkgname = vtium-tools-vt
+	pkgdesc = The command vt, the short name of vtium-tools
+	arch = any
+	depends = vtium-tools
