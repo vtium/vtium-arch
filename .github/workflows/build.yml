@@ -132,19 +132,26 @@ jobs:
           done
           test -z "$failed"
 
+      # These run also when an earlier step failed. A recipe that names no
+      # release yet fails the dry run, and must not hide what they find.
       - name: test-aur-publish
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-aur-publish
 
       - name: test-tag-signature
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-tag-signature
 
       - name: test-install-messages
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-install-messages
 
       - name: test-bump-release
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-bump-release
 
       - name: test-publish-aur
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-publish-aur
 
   # One check whose name stays the same as recipes come and go, so that
