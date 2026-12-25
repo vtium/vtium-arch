@@ -68,7 +68,9 @@ package_vtium-git() {
            'systemd-libs' 'vtium-terminfo-git')
   optdepends=("vtium-fonts: the rest of vtium's catalog of font sets, and the fonts they draw with"
               "kbd: console fonts, which vconsole.conf's FONT= and vtium.conf's font-name can name"
-              'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon')
+              'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon'
+              'vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays'
+              'vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script')
   # provides vtium at this build's version, so a package that depends on
   # vtium, or on a version of it, is met by this one; conflicts with vtium,
   # which every other console package provides, so a machine holds one

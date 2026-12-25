@@ -478,6 +478,21 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 		"    A VT whose link still names one of vtium's units then has no console" \
 		"    this package to install another console package, check which units"
 done
+# The message says that vtium-config and vtium-clipboard are in packages of
+# their own, and each console package names both as optional dependencies in
+# vtium's words. pacman lists them at the upgrade.
+want=$(grep -E '^	optdepends = vtium-(config|tools): ' "$here/vtium/.SRCINFO" || true)
+for script in "${scripts[@]}"; do
+	name=${script#"$here/"}
+	name=${name%/*}
+	got=$(grep -E '^	optdepends = vtium-(config|tools): ' "$here/$name/.SRCINFO" || true)
+	if [ "$(wc -l <<<"$want")" = 2 ] && [ "$got" = "$want" ]; then
+		echo "ok   $name names vtium-config and vtium-tools as optional dependencies"
+	else
+		echo "FAIL $name does not name vtium-config and vtium-tools as vtium does: ${got:-nothing}"
+		fails=$((fails + 1))
+	fi
+done
 # Every console package carries the same install text as vtium.
 for script in "${scripts[@]}"; do
 	name=${script#"$here/"}
