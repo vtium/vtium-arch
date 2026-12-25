@@ -25,7 +25,10 @@ arch=('x86_64')
 url='https://github.com/vtium/vtium-config'
 # vtium-config is MIT. The program also holds vtium's own crates, with the
 # tables, the built-in font and the color names that vtium's COPYING lists.
-license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause')
+# The other licenses are those of the crates that crate-notices.txt lists,
+# with the CC BY 2.0 FR of the sample sentences from Tatoeba.
+license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause' 'BSD-2-Clause' 'ISC' 'bzip2-1.0.6'
+         'Apache-2.0' 'Zlib' 'LicenseRef-CC-BY-2.0-FR')
 # vtium-config starts vtium's font helper, /usr/bin/vtium-font-helper, and
 # checks a configuration with vtium itself. From 0.1.0-alpha.19 on, the
 # vtium package leaves these files to this one. The other console packages

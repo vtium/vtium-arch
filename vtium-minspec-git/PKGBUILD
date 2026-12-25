@@ -29,7 +29,9 @@ url='https://github.com/vtium/vtium'
 # Terminus and Unifont font files (OFL-1.1), Cullet Mono, whose icon sets
 # add the MIT, Apache-2.0 and CC-BY-4.0 licenses its notices name, and
 # color schemes under the MIT and Apache-2.0 licenses.
-license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause'
+# The crates that the programs link add BSD-2-Clause and bzip2-1.0.6, as
+# crate-notices.txt shows.
+license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause' 'BSD-2-Clause' 'bzip2-1.0.6'
          'Apache-2.0' 'CC-BY-4.0')
 depends=('glibc' 'libgcc' 'libxkbcommon' 'systemd-libs' 'vtium-terminfo-git')
 # fontforge runs Nerd Fonts' font patcher, which builds Cullet Mono.
