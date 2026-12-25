@@ -404,6 +404,15 @@ $sum
 $(sha256sum "$r/allowed_signers" | cut -d' ' -f1)"
 	[ "$got" = "$want" ] && ok "$r builds $new, with the vendor archive at the SHA-256 of that release" ||
 		fail "$r builds $new, with the vendor archive at the SHA-256 of that release" "its sources and sums read: $got"
+	# Up to 0.1.0-alpha.18, the vtium package holds vtium-config and the
+	# clipboard names. vtium-config and vtium-tools refuse to install beside
+	# it, and no bump moves the version they name.
+	case $r in
+	vtium-config) floor='depends = vtium>=0.1.0alpha.19' ;;
+	vtium-tools) floor='conflicts = vtium<0.1.0alpha.19' ;;
+	esac
+	grep -qxF "	$floor" "$r/.SRCINFO" && ok "$r keeps the line $floor" ||
+		fail "$r keeps the line $floor" "$(grep 'vtium[<>]' "$r/.SRCINFO" || echo "it names no version of vtium")"
 	# The checksum counts only when the release workflow of that repository
 	# made it from the tag's commit.
 	call=$(sed "s|verify [^ ]*/SHA256SUMS |verify SHA256SUMS |" "$tmp/gh-calls")
