@@ -161,6 +161,26 @@ scenario_upgrade_full() {
     pacman -Qk $(ours)
     vtium config --version
     vtium-clipboard --version
+    # The message would tell the person to install what came along.
+    lacks 'no message where vtium-config comes along' 'package of its own' "$(cat /tmp/log)"
+    kept
+}
+
+# The same upgrade in the steps that yay takes: it installs what it built in
+# layers, each package after those it depends on. vtium and vtium-tools share
+# a layer, so vtium gives up the clipboard names as vtium-tools takes them.
+scenario_upgrade_full_with_yay() {
+    pacman -U --noconfirm /old/vtium-*.pkg.tar.zst >/tmp/old.log
+    settings
+    local layer
+    for layer in 'vtium-terminfo' 'vtium vtium-tools' 'vtium-config vtium-fonts vtium-tools-vt' 'vtium-full'; do
+        local files=() name
+        for name in $layer; do files+=("$(ls /pkgs/"$name"-0.*.pkg.tar.zst)"); done
+        pacman -U --noconfirm "${files[@]}" 2>&1 | tee -a /tmp/log
+    done
+    is 'everything is there' \
+        'vtium vtium-config vtium-fonts vtium-full vtium-terminfo vtium-tools vtium-tools-vt ' "$(ours)"
+    has 'the message says that vtium-full brings the rest' 'package vtium-full depends on both packages' "$(cat /tmp/log)"
     kept
 }
 

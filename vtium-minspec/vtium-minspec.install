@@ -265,6 +265,8 @@ _vtium_activate_shipped() {
 # version OLD, or nothing. pacman has no dependency that is installed by
 # default and can be left out, so the message names the packages. A machine
 # that already has vtium-config, from its own package, gets no message.
+# Neither does one that gets it in the same transaction, because pacman then
+# keeps the old file until the new package replaces it.
 _vtium_config_moved() {
   local old=$1
   [ -n "$old" ] && [ "$(vercmp "$old" 0.1.0alpha.19)" -lt 0 ] || return 0
