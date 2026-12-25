@@ -176,13 +176,19 @@ run
 [ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-config back, because it depends on vtium (diverged)" &&
 	ok "vtium-config is held back while vtium cannot follow" ||
 	fail "vtium-config is held back while vtium cannot follow" "exit $code, pushes $(pushes): $out"
+# With _vt_package=no, vtium-tools provides vtium-tools-vt instead of building
+# it, and vtium-full waits all the same.
 aur same same same same same empty empty empty empty behind same diverged
-sed -i '/^	depends = vtium-tools$/d' vtium-full/.SRCINFO
-run
-git checkout -q vtium-full/.SRCINFO
-[ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-full back, because it depends on vtium-tools (diverged)" &&
-	ok "a dependency on vtium-tools-vt waits for the recipe vtium-tools" ||
-	fail "a dependency on vtium-tools-vt waits for the recipe vtium-tools" "exit $code, pushes $(pushes): $out"
+for switch in yes no; do
+	sed -i "s/^_vt_package=.*/_vt_package=$switch/" vtium-tools/PKGBUILD
+	(cd vtium-tools && makepkg --printsrcinfo >.SRCINFO)
+	sed -i '/^	depends = vtium-tools$/d' vtium-full/.SRCINFO
+	run
+	git checkout -q vtium-full vtium-tools
+	[ "$code" != 0 ] && [ -z "$(pushes)" ] && has "::error::publish-aur holds vtium-full back, because it depends on vtium-tools (diverged)" &&
+		ok "a dependency on vtium-tools-vt waits for the recipe vtium-tools with _vt_package=$switch" ||
+		fail "a dependency on vtium-tools-vt waits for the recipe vtium-tools with _vt_package=$switch" "exit $code, pushes $(pushes): $out"
+done
 
 # A push that fails holds back each later recipe that depends on it.
 # aur-publish refuses a recipe with a change that is not committed.
