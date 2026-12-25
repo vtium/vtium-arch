@@ -36,7 +36,9 @@ depends=('glibc' 'libgcc' 'libxkbcommon' 'systemd-libs' 'vtium-terminfo')
 makedepends=('cargo' 'git' 'openssh' 'fontforge')
 optdepends=("vtium-fonts: the rest of vtium's catalog of font sets, and the fonts they draw with"
             "kbd: console fonts, which vconsole.conf's FONT= and vtium.conf's font-name can name"
-            'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon')
+            'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon'
+            'vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays'
+            'vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script')
 provides=("vtium=$pkgver")
 conflicts=('vtium')
 # The frits that make install stages by default for this tag, which keep a
@@ -140,15 +142,16 @@ _cache_pinned() {
 # the same build, so make install in package() finds the build that build()
 # made, and builds nothing again:
 #
-#   - PREFIX=/usr, so the console starts its glyph helper at
-#     /usr/bin/vtium-config.
+#   - PREFIX=/usr, so the console starts its font helper at
+#     /usr/bin/vtium-font-helper, and vtium config runs
+#     /usr/bin/vtium-config, which the package vtium-config installs.
 #   - FEATURES, the console's features: none, the minspec build, while
 #     VTIUM_FEATURES is unset in makepkg's environment (ADR-1500 D2, D8).
 #     VTIUM_FEATURES names other features, such as VTIUM_FEATURES=gpu.
 #     Whatever it names, the package's dependencies and the two settings
 #     below stay those of the default build.
 #   - HWACCEL=off and DISPLAY_BUFFERS=2, the defaults the console and
-#     vtium-config read for hwaccel and display-buffers (ADR-1500 D8). The
+#     its font helper use for hwaccel and display-buffers (ADR-1500 D8). The
 #     minspec build has no GPU path, and keeps two buffers for each display.
 #   - DEFAULT_FONT=terminus, the bitmap font that the minspec build draws
 #     first. A build with any feature draws Cullet Mono first unless
@@ -169,7 +172,7 @@ _make() {
     CARGO_BUILD_FLAGS=--frozen "$@"
 }
 
-# The console, built with vtium's minspec profile, and its glyph helper.
+# The console, built with vtium's minspec profile, and its font helper.
 # For a tree that installs its own font files, make cullet-mono first
 # builds Cullet Mono's two faces with FontForge from the pinned sources in
 # the cache, and checks each face against the SHA-256 that vtium pins for

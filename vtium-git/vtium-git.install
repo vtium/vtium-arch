@@ -261,9 +261,29 @@ _vtium_activate_shipped() {
   return 0
 }
 
+# What left the package in 0.1.0-alpha.19, for an upgrade from the older
+# version OLD, or nothing. pacman has no dependency that is installed by
+# default and can be left out, so the message names the packages. A machine
+# that already has vtium-config, from its own package, gets no message.
+_vtium_config_moved() {
+  local old=$1
+  [ -n "$old" ] && [ "$(vercmp "$old" 0.1.0alpha.19)" -lt 0 ] || return 0
+  if [ -e /usr/bin/vtium-config ]; then return 0; fi
+  cat <<'EOF'
+==> vtium-config, also named vtcfg, is a package of its own now, so this
+    upgrade removed the program. Your settings in /etc/vtium stay, and vtium
+    reads them without it. To go on changing them with vtium-config, install
+    its package from the AUR, here with yay:
+      yay -S vtium-config
+    vtium-clipboard and vticlip are in the package vtium-tools now. The
+    package vtium-full depends on both packages, so it brings them along.
+EOF
+}
+
 # An upgrade changes no VT. It names each vtium that still runs the old
 # build, and the VTs that vtium holds but does not start at boot on, and
-# activates the resources the new version newly ships.
+# activates the resources the new version newly ships. pacman passes the new
+# version and the old one.
 post_upgrade() {
   cat <<'EOF'
 ==> vtium was upgraded, and no running vtium was restarted: a restart ends
@@ -275,6 +295,7 @@ EOF
   _vtium_still_running
   _vtium_boot_note
   _vtium_activate_shipped
+  _vtium_config_moved "${2-}"
   return 0
 }
 

@@ -160,8 +160,10 @@ _cache_pinned() {
 # the same build, so make install in package() finds the build that build()
 # made, and builds nothing again:
 #
-#   - PREFIX=/usr, so the console starts its glyph helper at
-#     /usr/bin/vtium-config and its image helper at /usr/bin/vtium-image.
+#   - PREFIX=/usr, so the console starts its font helper at
+#     /usr/bin/vtium-font-helper and its image helper at
+#     /usr/bin/vtium-image, and vtium config runs /usr/bin/vtium-config,
+#     which the package vtium-config installs.
 #   - FEATURES, the console's features: _features, set above, while
 #     VTIUM_FEATURES is unset in makepkg's environment (ADR-1500 D2, D8).
 #     VTIUM_FEATURES names other features, such as
@@ -169,13 +171,14 @@ _cache_pinned() {
 #     VTIUM_FEATURES= makepkg, it names none, so the console is the minspec
 #     build. Whatever it names, the package's dependencies and the two
 #     settings below stay those of the default build.
-#   - HWACCEL, the default the console and vtium-config read for hwaccel:
-#     _hwaccel, set above (ADR-1500 D8). With hwaccel on, the console draws
-#     on the GPU path unless a line no-hwaccel in /etc/vtium/vtium.conf
-#     turns it off. With hwaccel off, it draws on the CPU until a line
-#     hwaccel turns the GPU path on.
+#   - HWACCEL, the default the console uses for hwaccel: _hwaccel, set
+#     above (ADR-1500 D8). With hwaccel on, the console draws on the GPU
+#     path unless a line no-hwaccel in /etc/vtium/vtium.conf turns it off.
+#     With hwaccel off, it draws on the CPU until a line hwaccel turns the
+#     GPU path on.
 #   - DISPLAY_BUFFERS=3, the default of display-buffers: the console keeps
-#     three buffers for each display.
+#     three buffers for each display. vtium-config/PKGBUILD names the same
+#     two defaults, which vtium-config shows, so change them together.
 #   - --frozen, because prepare() fetched the crates.
 #   - XDG_CACHE_HOME, the cache that prepare() fills with the pinned font
 #     sources, where make font-files and make cullet-mono look for them.
@@ -190,7 +193,7 @@ _make() {
     DISPLAY_BUFFERS=3 CARGO_BUILD_FLAGS=--frozen "$@"
 }
 
-# The console, built with vtium's minspec profile, its glyph helper and,
+# The console, built with vtium's minspec profile, its font helper and,
 # with images, its image helper. For a tree that installs its own font
 # files, make cullet-mono first builds Cullet Mono's two faces with
 # FontForge from the pinned sources in the cache, and checks each face

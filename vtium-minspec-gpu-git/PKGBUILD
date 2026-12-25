@@ -139,8 +139,9 @@ _cache_pinned() {
 # the same build, so make install in package() finds the build that build()
 # made, and builds nothing again:
 #
-#   - PREFIX=/usr, so the console starts its glyph helper at
-#     /usr/bin/vtium-config.
+#   - PREFIX=/usr, so the console starts its font helper at
+#     /usr/bin/vtium-font-helper, and vtium config runs
+#     /usr/bin/vtium-config, which the package vtium-config installs.
 #   - FEATURES, the console's features: gpu alone, while VTIUM_FEATURES is
 #     unset in makepkg's environment (ADR-1500 D2, D8). VTIUM_FEATURES names
 #     other features, and set but empty, as in VTIUM_FEATURES= makepkg, it
@@ -148,7 +149,7 @@ _cache_pinned() {
 #     Whatever it names, the package's dependencies and the two settings
 #     below stay those of the default build.
 #   - HWACCEL=off and DISPLAY_BUFFERS=2, the defaults the console and
-#     vtium-config read for hwaccel and display-buffers (ADR-1500 D8). The
+#     its font helper use for hwaccel and display-buffers (ADR-1500 D8). The
 #     console draws on the CPU until hwaccel in /etc/vtium/vtium.conf turns
 #     the GPU path on, and keeps two buffers for each display.
 #   - DEFAULT_FONT=terminus, the bitmap font that the minspec build draws
@@ -170,7 +171,7 @@ _make() {
     CARGO_BUILD_FLAGS=--frozen "$@"
 }
 
-# The console, built with vtium's minspec profile, and its glyph helper.
+# The console, built with vtium's minspec profile, and its font helper.
 # For a tree that installs its own font files, make cullet-mono first
 # builds Cullet Mono's two faces with FontForge from the pinned sources in
 # the cache, and checks each face against the SHA-256 that vtium pins for

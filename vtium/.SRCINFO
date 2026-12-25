@@ -47,6 +47,8 @@ pkgname = vtium
 	optdepends = vtium-fonts: the rest of vtium's catalog of font sets, and the fonts they draw with
 	optdepends = kbd: console fonts, which vconsole.conf's FONT= and vtium.conf's font-name can name
 	optdepends = kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon
+	optdepends = vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays
+	optdepends = vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script
 	conflicts = vtium-git
 	conflicts = vtium-minspec
 	conflicts = vtium-minspec-git

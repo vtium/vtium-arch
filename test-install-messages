@@ -29,7 +29,8 @@ fails=0
 # with no set -e.
 run() {
 	sed -e "s|/etc/systemd|$tmp/root/etc/systemd|g" -e "s|/var/lib/vtium|$tmp/root/var/lib/vtium|g" \
-		-e "s|\[ -e /usr/lib/systemd/system/|[ -e $tmp/root/usr/lib/systemd/system/|g" "$1" >"$tmp/inst"
+		-e "s|\[ -e /usr/lib/systemd/system/|[ -e $tmp/root/usr/lib/systemd/system/|g" \
+		-e "s|\[ -e /usr/bin/|[ -e $tmp/root/usr/bin/|g" "$1" >"$tmp/inst"
 	PATH=$tmp/bin:$PATH bash -c ". '$tmp/inst'; $2; echo \"status \$?\"" 2>&1 | sed "s|$tmp/root||g"
 }
 # calls: the stand-in vtium's calls since the last reset, one a line.
@@ -259,6 +260,22 @@ activated	shader	/usr/share/vtium/shaders/glow.vtshader
 		"==> vtium could not activate the resources this version newly ships:" \
 		"      vtium: activate-shipped could not write /etc/vtium/batch.conf:" \
 		"status 0"
+	# Alpha 19 moves vtium-config and vtium-clipboard to packages of their
+	# own. pacman passes the new version and the old one, and an upgrade
+	# from an earlier version says what left and how to install it.
+	moved="==> vtium-config, also named vtcfg, is a package of its own now, so this"
+	reset
+	expect "$name: an upgrade from alpha 18 says vtium-config is a package of its own" \
+		"$(run "$script" "post_upgrade 0.1.0alpha.19-1 0.1.0alpha.18-2")" "$moved" \
+		"      yay -S vtium-config" \
+		"    vtium-clipboard and vticlip are in the package vtium-tools now. The" "status 0"
+	expect "$name: an upgrade from a -git build before alpha 19 says so too" \
+		"$(run "$script" "post_upgrade 0.1.0alpha.19.r3.g1a2b3c4-1 0.1.0alpha.18.r600.gabcdef0-1")" "$moved" "status 0"
+	expect "$name: a later upgrade does not repeat it" \
+		"$(run "$script" "post_upgrade 0.1.0alpha.20-1 0.1.0alpha.19-1")" "!$moved" "status 0"
+	mkdir -p "$tmp/root/usr/bin" && : >"$tmp/root/usr/bin/vtium-config"
+	expect "$name: an upgrade says nothing of it where vtium-config is installed" \
+		"$(run "$script" "post_upgrade 0.1.0alpha.19-1 0.1.0alpha.18-2")" "!$moved" "status 0"
 	# A first install runs no activate-shipped: with no batch.conf vtium
 	# already uses every resource it ships.
 	reset
