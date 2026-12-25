@@ -1,0 +1,99 @@
+# Maintainer: Aaron Bockelie <aaronsb@gmail.com>
+#
+# vtium-config, the configuration tool of vtium, built from a release of its
+# own repository, vtium/vtium-config. vtium config opens it, and vtcfg is
+# its short name. The maintainer signs the tag with the SSH key in
+# allowed_signers, and prepare() checks the tag's signature against that
+# file before it builds. The release's vendor archive holds the source of
+# every crate the program builds with, so the build needs no network.
+#
+# _tag, pkgver and the vendor archive's SHA-256 name the release. A bump
+# writes all three: ./bump-release vtium-config, in the repository of these
+# recipes. _tag=v0 stands for no release yet. aur-publish refuses the
+# recipe while the SHA-256 is all zeros.
+#
+# pkgver is the tag without its v and without the hyphen before a
+# pre-release: v0.1.0-alpha.19 is 0.1.0alpha.19, which pacman sorts before
+# 0.1.0 (vercmp).
+
+pkgname=vtium-config
+_tag=v0
+pkgver=0
+pkgrel=1
+pkgdesc='Configuration tool for vtium: fonts, colors, effects and displays'
+arch=('x86_64')
+url='https://github.com/vtium/vtium-config'
+# vtium-config is MIT. The program also holds vtium's own crates, with the
+# tables, the built-in font and the color names that vtium's COPYING lists.
+license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause')
+# vtium-config starts vtium's font helper, /usr/bin/vtium-font-helper, and
+# checks a configuration with vtium itself. From 0.1.0-alpha.19 on, the
+# vtium package leaves these files to this one. The other console packages
+# provide vtium at their own version, so each of them meets the dependency.
+depends=('glibc' 'libgcc' 'libxkbcommon' 'systemd-libs'
+         'vtium>=0.1.0alpha.19')
+optdepends=('libglvnd: libEGL.so.1, which draws the previews of effects'
+            'mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards')
+makedepends=('cargo' 'git' 'openssh')
+options=('!debug')
+# makepkg unpacks the vendor archive in $srcdir, beside the source tree.
+# cargo reads the .cargo/config.toml of a parent folder too, so it finds the
+# crates in $srcdir/vendor.
+source=("vtium-config::git+https://github.com/vtium/vtium-config.git#tag=${_tag}"
+        "https://github.com/vtium/vtium-config/releases/download/${_tag}/vtium-config-${_tag#v}-vendor.tar.zst"
+        'allowed_signers')
+sha256sums=('SKIP'
+            '0000000000000000000000000000000000000000000000000000000000000000'
+            'b78fdfa9ffe47c73062cbe69f711c350f20fe5a5847e1f6efd6f4670eddbfaa8')
+
+# The maintainer signs each release tag with the SSH key in allowed_signers,
+# which the source lists, so makepkg checks its SHA-256 and links it into
+# $srcdir. _check_signature stops the build unless the tag carries an SSH
+# signature that git verifies against that file alone, by a key the file
+# names for the namespace git. makepkg checks only PGP signatures, so the
+# source carries no ?signed. git checks the signature with ssh-keygen, from
+# openssh. The file sits beside the PKGBUILD, because the AUR refuses a
+# keys/ directory that holds anything but PGP keys in keys/pgp/.
+_check_signature() {
+  local tag
+  if ! tag=$(git -C "$srcdir/vtium-config" cat-file tag "$_tag") ||
+    ! grep -qxF -- '-----BEGIN SSH SIGNATURE-----' <<<"$tag"; then
+    printf 'The tag %s carries no SSH signature.\n' "$_tag" >&2
+    return 1
+  fi
+  git -C "$srcdir/vtium-config" -c gpg.ssh.allowedSignersFile="$srcdir/allowed_signers" \
+    -c gpg.minTrustLevel=fully verify-tag "$_tag"
+}
+
+prepare() {
+  _check_signature
+}
+
+# _make TARGET... runs vtium-config's Makefile, which decides what the
+# package installs and where. VTIUM_HWACCEL and VTIUM_DISPLAY_BUFFERS are the
+# defaults that vtium-config shows for hwaccel and display-buffers.
+# vtium/PKGBUILD builds the console with the same two, so change them
+# together. The network is off, so a crate that the vendor archive lacks
+# stops the build.
+_make() {
+  VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 CARGO_NET_OFFLINE=true \
+    CARGO_TARGET_DIR=target make -C "$srcdir/vtium-config" PREFIX=/usr "$@"
+}
+
+build() {
+  _make build
+}
+
+# The program and its link vtcfg, the completion scripts for bash, fish and
+# zsh, and the man page. vtium's LICENSE and COPYING come from the vendor
+# archive, because the program holds vtium's crates. OFL-1.1.txt is the
+# license of the fonts that vtium's built-in font is made from, and
+# tiny-skia-LICENSE that of the library that draws SVG files.
+package() {
+  _make install DESTDIR="$pkgdir"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$srcdir/vtium-config/LICENSE" "$srcdir/vtium-config/NOTICES" \
+    "$srcdir/vendor/vtium-LICENSE" "$srcdir/vendor/vtium-COPYING" \
+    "$srcdir/vendor/vtium-font/data/OFL-1.1.txt" \
+    "$srcdir/vendor/vtium-font-helper/licenses/tiny-skia-LICENSE"
+}

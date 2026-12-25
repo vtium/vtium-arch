@@ -11,7 +11,9 @@
 # the tag defines the same _check_signature and carries the same allowed
 # signers, and that each recipe's prepare() runs _check_signature first. A
 # release recipe that builds nothing from the tag, the metapackage
-# vtium-full, has no source at all, and so no tag to check.
+# vtium-full, has no source at all, and so no tag to check. vtium-config and
+# vtium-tools build from repositories of their own, so each one's
+# _check_signature reads the clone of its own name.
 #
 # git reads no configuration of the user's (GIT_CONFIG_GLOBAL=/dev/null), so
 # no tag here is signed with the user's key. The scratch keys have no
@@ -128,7 +130,9 @@ for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
 			fail "$r fetches nothing, so it has no tag to check" "it lists an architecture's source or carries allowed_signers"
 		continue
 	fi
-	[ "$(fn "$r" _check_signature)" = "$want" ] && ok "$r defines the same _check_signature" ||
+	# The clone that the recipe's git source names, vtium or the recipe's own.
+	clone=$(sed -n 's/^[[:space:]]*source = \(.*\)::git+.*/\1/p' "$here/$r/.SRCINFO")
+	[ "$(fn "$r" _check_signature)" = "${want//\/vtium\"//$clone\"}" ] && ok "$r defines the same _check_signature" ||
 		fail "$r defines the same _check_signature" "it differs from vtium-terminfo's"
 	cmp -s "$here/$r/allowed_signers" "$here/vtium-terminfo/allowed_signers" &&
 		ok "$r carries the same allowed signers" || fail "$r carries the same allowed signers" "they differ from vtium-terminfo's"
