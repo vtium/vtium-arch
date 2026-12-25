@@ -30,13 +30,18 @@ cd "$top"
 dir=${1%/}
 [ -f "$dir/PKGBUILD" ] || die "$dir has no PKGBUILD"
 
-# The recipes of this repository that DIR's packages depend on.
+# The recipes of this repository that DIR's packages depend on. A package can
+# come from a recipe of another name, as vtium-tools-vt comes from
+# vtium-tools, so the .SRCINFO files say which recipe builds it.
 local_deps() {
-	local d
-	while read -r d; do
-		[ -f "$d/PKGBUILD" ] && [ "$d" != "$1" ] && echo "$d"
-	done < <(sed -n 's/^[[:space:]]*depends = \([^<>=:]*\).*/\1/p' "$1/.SRCINFO" | sort -u)
-	return 0
+	awk -v dir="$1" '
+		FNR == 1 { here = FILENAME; gsub(/^\.\/|\/\.SRCINFO$/, "", here) }
+		$1 == "pkgname" { recipe[$3] = here }
+		here == dir && $1 == "depends" { sub(/[<>=:].*/, "", $3); need[$3] }
+		END {
+			for (d in need) if (d in recipe && recipe[d] != dir) found[recipe[d]]
+			for (d in found) print d
+		}' ./*/.SRCINFO | LC_ALL=C sort
 }
 
 declare -A installed=()

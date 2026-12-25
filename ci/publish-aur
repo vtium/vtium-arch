@@ -29,9 +29,10 @@
 # built it, so the new vtium must give up the name vtium-terminfo before the
 # vtium-terminfo repository can take it, and the same holds for vtium-git
 # and vtium-terminfo-git. A console's push would therefore drop its terminfo
-# package from the AUR until the terminfo recipe follows. The metapackage
-# vtium-full goes last, after vtium and vtium-fonts, which it depends on, so
-# the AUR never offers it before the packages it names. publish-aur pushes
+# package from the AUR until the terminfo recipe follows. vtium-config and
+# vtium-tools go with the consoles, vtium-config after vtium, which it
+# depends on. The metapackage vtium-full goes last, after every package it
+# depends on, so the AUR never offers it before them. publish-aur pushes
 # no recipe whose dependencies in this repository (vtium's on vtium-terminfo,
 # for one) are neither up to date on the AUR nor about to be pushed in this
 # run, and it fails the run when a recipe reached the AUR but one of those
@@ -77,20 +78,25 @@ while read -r d; do
 	unpublished[$d]=1
 done <ci/unpublished
 
-# Every recipe, the consoles first, then vtium-fonts and the terminfo
-# recipes, then vtium-full.
+# Every recipe, the consoles, vtium-config and vtium-tools first, then
+# vtium-fonts and the terminfo recipes, then vtium-full.
 mapfile -t order < <(for f in */PKGBUILD; do echo "${f%/PKGBUILD}"; done | LC_ALL=C sort |
 	awk '/^vtium-full$/ { meta[++m] = $0; next }
 		/^vtium-fonts$|-terminfo(-git)?$/ { last[++n] = $0; next } { print }
 		END { for (i = 1; i <= n; i++) print last[i]; for (i = 1; i <= m; i++) print meta[i] }')
 
-# The recipes of this repository that DIR's packages depend on.
+# The recipes of this repository that DIR's packages depend on. A package can
+# come from a recipe of another name, as vtium-tools-vt comes from
+# vtium-tools, so the .SRCINFO files say which recipe builds it.
 local_deps() {
-	local d
-	while read -r d; do
-		[ -f "$d/PKGBUILD" ] && [ "$d" != "$1" ] && echo "$d"
-	done < <(sed -n 's/^[[:space:]]*depends = \([^<>=:]*\).*/\1/p' "$1/.SRCINFO" | sort -u)
-	return 0
+	awk -v dir="$1" '
+		FNR == 1 { here = FILENAME; gsub(/^\.\/|\/\.SRCINFO$/, "", here) }
+		$1 == "pkgname" { recipe[$3] = here }
+		here == dir && $1 == "depends" { sub(/[<>=:].*/, "", $3); need[$3] }
+		END {
+			for (d in need) if (d in recipe && recipe[d] != dir) found[recipe[d]]
+			for (d in found) print d
+		}' ./*/.SRCINFO | LC_ALL=C sort
 }
 
 # Each recipe's state, decided before anything is pushed: unpublished,

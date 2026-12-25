@@ -158,9 +158,9 @@ for r in "${release_recipes[@]}"; do
 	# version, the release it carries.
 	if [ "$r" = vtium-full ]; then
 		deps=$(sed -n 's/^\tdepends = //p' "$r/.SRCINFO" | tr '\n' ' ')
-		[ "$deps" = "vtium>=$new_pkgver vtium-fonts>=$new_pkgver " ] &&
-			ok "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver" ||
-			fail "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver" "its depends read: $deps"
+		[ "$deps" = "vtium>=$new_pkgver vtium-fonts>=$new_pkgver vtium-config vtium-tools vtium-tools-vt " ] &&
+			ok "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver, and on the rest at any version" ||
+			fail "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver, and on the rest at any version" "its depends read: $deps"
 		continue
 	fi
 	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#tag=$new" "$r/.SRCINFO" &&
