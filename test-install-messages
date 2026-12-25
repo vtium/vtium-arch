@@ -241,7 +241,7 @@ for script in "${scripts[@]}"; do
 	# and the upgrade says nothing of it.
 	reset
 	expect "$name: an upgrade with nothing new says nothing of the resources" "$(run "$script" post_upgrade)" \
-		"!==> vtium activated the resources this version newly ships:" "status 0"
+		"!==> vtium activate-shipped, which activates newly shipped resources, said:" "status 0"
 	expect "$name: an upgrade runs vtium activate-shipped" "$(calls)" "activate-shipped"
 	# What it activated is shown under a heading, indented and wrapped.
 	reset
@@ -249,10 +249,25 @@ for script in "${scripts[@]}"; do
 activated	shader	/usr/share/vtium/shaders/glow.vtshader
 " 0
 	expect "$name: an upgrade shows the resources it activated" "$(run "$script" post_upgrade)" \
-		"==> vtium activated the resources this version newly ships:" \
+		"==> vtium activate-shipped, which activates newly shipped resources, said:" \
 		"      This vtium ships 1 new resource. vtium activated the resource in" \
 		"      activated	shader	/usr/share/vtium/shaders/glow.vtshader" \
 		"status 0"
+	# When vtium refuses batch.conf, it leaves the file as it is, activates
+	# nothing and still exits with 0. So the heading does not say that
+	# vtium activated anything.
+	reset
+	shipped "/etc/vtium/batch.conf: vtium uses the list of a fresh install. vtium ignores this list of active fonts, color schemes, effects and pointer themes, because the path does not name a regular file. activate-shipped leaves the file unchanged.
+" 0
+	out=$(run "$script" post_upgrade)
+	expect "$name: an upgrade shows that vtium refused batch.conf" "$out" \
+		"==> vtium activate-shipped, which activates newly shipped resources, said:" \
+		"      /etc/vtium/batch.conf: vtium uses the list of a fresh install. vtium" \
+		"      leaves the file unchanged." \
+		"!==> vtium could not activate the resources this version newly ships:" \
+		"status 0"
+	check "$name: an upgrade that refused batch.conf does not say that vtium activated anything" '! grep -q "vtium activated" <<<"$out"' "$out"
+	check "$name: no line about a refused batch.conf is longer than 78 columns" '! awk "length > 78" <<<"$out" | grep -q .' "$out"
 	# A failure is shown and never fails the upgrade.
 	reset
 	shipped "vtium: activate-shipped could not write /etc/vtium/batch.conf: Permission denied" 1

@@ -247,13 +247,18 @@ EOF
 
 # The console activates newly shipped resources after an upgrade. A
 # failed activation leaves the upgrade free to finish. Show what the
-# console reports, indented and wrapped to fit 78 columns.
+# console reports, indented and wrapped to fit 78 columns. When the
+# console exits with 0 and says something, it either activated resources or
+# refused batch.conf, for example because someone other than root can write
+# the file. vtium then uses the list of a fresh install, which holds every
+# shipped resource. The heading fits both, and the console's own words say
+# which one happened.
 _vtium_activate_shipped() {
   local said status=0
   said=$(vtium activate-shipped 2>&1) || status=$?
   [ -n "$said" ] || return 0
   if [ "$status" = 0 ]; then
-    printf '%s\n' "==> vtium activated the resources this version newly ships:"
+    printf '%s\n' "==> vtium activate-shipped, which activates newly shipped resources, said:"
   else
     printf '%s\n' "==> vtium could not activate the resources this version newly ships:"
   fi
