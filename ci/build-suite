@@ -154,7 +154,7 @@ docker run --rm --network none -v "$out/pkgs:/pkgs:ro" -w /pkgs "$lint" \
 # The errors that ci/RECIPE/.namcap-allow accepts, each for its own packages.
 for allow in "$top"/ci/*/.namcap-allow; do
     name=$(basename "$(dirname "$allow")")
-    sed -n "/^[[:space:]]*\(#\|\$\)/!s/^/^$name[a-z-]* E: /p" "$allow"
+    sed -n "/^[[:space:]]*\(#\|\$\)/!s/^/^${name}[a-z-]* E: /p" "$allow"
 done >"$out/logs/namcap.allow"
 if grep ' E: ' "$out/logs/namcap.log" | grep -vE -f "$out/logs/namcap.allow"; then
     die 'namcap reports the errors above'
