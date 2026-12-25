@@ -173,4 +173,5 @@ done >"$out/logs/namcap.allow"
 if grep ' E: ' "$out/logs/namcap.log" | grep -vE -f "$out/logs/namcap.allow"; then
     die 'namcap reports the errors above'
 fi
+"$top/ci/check-notices" "$out"/pkgs/*.pkg.tar.zst | tee "$out/logs/notices.log"
 (cd "$out/pkgs" && sha256sum -- *.pkg.tar.zst) | tee -a "$out/inputs.txt"

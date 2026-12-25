@@ -46,7 +46,8 @@ pkgdesc='Small terminal programs, run as vt: a markdown reader, an ANSI art view
 arch=('x86_64')
 url='https://github.com/vtium/vtium-tools'
 license=('MIT')
-makedepends=('cargo' 'git' 'openssh')
+# python writes the notices of the crates.
+makedepends=('cargo' 'git' 'openssh' 'python')
 options=('!debug')
 # makepkg unpacks the vendor archive in $srcdir, beside the source tree.
 # cargo reads the .cargo/config.toml of a parent folder too, so it finds the
@@ -84,16 +85,22 @@ prepare() {
 # _make TARGET... runs vtium-tools' Makefile, which decides what the package
 # installs and where. The network is off, so a crate that the vendor archive
 # lacks stops the build.
+#
+# NOTICES_TOOL names the tool that writes the copyright notices of the
+# crates. It comes in the vendor archive, and the Makefile looks for it
+# inside the source tree, while makepkg unpacks the archive beside the tree.
 _make() {
   CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=target \
-    make -C "$srcdir/vtium-tools" PREFIX=/usr "$@"
+    make -C "$srcdir/vtium-tools" PREFIX=/usr \
+    NOTICES_TOOL="$srcdir/vendor/vtium-notices/notices" "$@"
 }
 
 build() {
   _make build
 }
 
-# The program with its links vtium-clipboard and vticlip, and the licenses.
+# The program with its links vtium-clipboard and vticlip, and the licenses,
+# with crate-notices.txt, the copyright notices of the crates, among them.
 # vtium's LICENSE and COPYING come from the vendor archive, because the
 # program holds a crate of vtium's. make install makes the link vt too, and
 # _vt_package decides whether it stays.

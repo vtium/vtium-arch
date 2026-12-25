@@ -37,7 +37,9 @@ license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause'
 depends=('glibc' 'libgcc' 'libxkbcommon' 'systemd-libs' 'vtium-terminfo')
 # fontforge runs Nerd Fonts' font patcher, which builds Cullet Mono for a
 # tag from 0.1.0-alpha.10 on.
-makedepends=('cargo' 'git' 'openssh' 'fontforge')
+# python runs vtium's tool that writes the notices of the crates, from
+# 0.1.0-alpha.19 on.
+makedepends=('cargo' 'git' 'openssh' 'fontforge' 'python')
 optdepends=('libglvnd: libEGL.so.1, which the GPU path loads when hwaccel is on'
             'mesa: libgbm.so.1, which the GPU path loads, and the EGL driver for most cards'
             "vtium-fonts: the rest of vtium's catalog of font sets, and the fonts they draw with"
@@ -196,7 +198,9 @@ build() {
 # the example configuration /etc/vtium/vtium.conf.example, the font sets in
 # /etc/vtium/fonts, the example udev rules and hwdb fragment, and LICENSE.
 # From 0.1.0-alpha.10 on, also the font files in /usr/share/vtium/fonts,
-# with Cullet Mono's notices in the package's license directory.
+# with Cullet Mono's notices in the package's license directory, and from
+# 0.1.0-alpha.19 on crate-notices.txt beside them, the copyright notices of
+# the crates that the programs link.
 # The recipe installs COPYING and the two license texts it points to beside
 # LICENSE itself, so that a package built from a tag whose make install
 # stages LICENSE alone still carries them. COPYING holds the notices for the

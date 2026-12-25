@@ -34,8 +34,9 @@ depends=('glibc' 'libgcc' 'vtium>=0.1.0alpha.19')
 optdepends=('libglvnd: libEGL.so.1, which draws the previews of effects'
             'mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards')
 # vtium's crates name libudev and libxkbcommon to the linker. The finished
-# program calls neither, so it links to neither.
-makedepends=('cargo' 'git' 'openssh' 'libxkbcommon' 'systemd-libs')
+# program calls neither, so it links to neither. python writes the notices of
+# the crates.
+makedepends=('cargo' 'git' 'openssh' 'libxkbcommon' 'systemd-libs' 'python')
 options=('!debug')
 # makepkg unpacks the vendor archive in $srcdir, beside the source tree.
 # cargo reads the .cargo/config.toml of a parent folder too, so it finds the
@@ -76,9 +77,14 @@ prepare() {
 # vtium/PKGBUILD builds the console with the same two, so change them
 # together. The network is off, so a crate that the vendor archive lacks
 # stops the build.
+#
+# NOTICES_TOOL names the tool that writes the copyright notices of the
+# crates. It comes in the vendor archive, and the Makefile looks for it
+# inside the source tree, while makepkg unpacks the archive beside the tree.
 _make() {
   VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 CARGO_NET_OFFLINE=true \
-    CARGO_TARGET_DIR=target make -C "$srcdir/vtium-config" PREFIX=/usr "$@"
+    CARGO_TARGET_DIR=target make -C "$srcdir/vtium-config" PREFIX=/usr \
+    NOTICES_TOOL="$srcdir/vendor/vtium-notices/notices" "$@"
 }
 
 build() {
@@ -86,10 +92,11 @@ build() {
 }
 
 # The program and its link vtcfg, the completion scripts for bash, fish and
-# zsh, and the man page. vtium's LICENSE and COPYING come from the vendor
-# archive, because the program holds vtium's crates. OFL-1.1.txt is the
-# license of the fonts that vtium's built-in font is made from, and
-# tiny-skia-LICENSE that of the library that draws SVG files.
+# zsh, the man page, and crate-notices.txt, the copyright notices of the
+# crates. vtium's LICENSE and COPYING come from the vendor archive, because
+# the program holds vtium's crates. OFL-1.1.txt is the license of the fonts
+# that vtium's built-in font is made from, and tiny-skia-LICENSE that of the
+# library that draws SVG files.
 package() {
   _make install DESTDIR="$pkgdir"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \

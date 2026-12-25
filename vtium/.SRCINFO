@@ -18,6 +18,7 @@ pkgbase = vtium
 	makedepends = seatd
 	makedepends = systemd-libs
 	makedepends = fontforge
+	makedepends = python
 	noextract = terminus-font-4.49.1.tar.gz
 	noextract = terminus-ttf-4.49.3.zip
 	noextract = FontPatcher.zip

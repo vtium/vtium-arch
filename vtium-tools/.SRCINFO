@@ -8,6 +8,7 @@ pkgbase = vtium-tools
 	makedepends = cargo
 	makedepends = git
 	makedepends = openssh
+	makedepends = python
 	options = !debug
 	source = vtium-tools::git+https://github.com/vtium/vtium-tools.git#tag=v0
 	source = https://github.com/vtium/vtium-tools/releases/download/v0/vtium-tools-0-vendor.tar.zst

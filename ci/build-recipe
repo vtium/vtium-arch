@@ -13,6 +13,9 @@
 # release recipe checks its tag's signature against its own
 # allowed_signers, so the build imports no key.
 #
+# Each package that holds a compiled program must carry the notices of the
+# crates it links (ci/check-notices).
+#
 # namcap's errors fail the build, apart from those that ci/DIR/.namcap-allow
 # accepts: one extended regular expression to a line, with a comment above
 # it that says why. Blank lines and lines that start with # are comments.
@@ -83,4 +86,5 @@ if [ -n "$errors" ]; then
 	printf '%s\n' "$errors"
 	exit 1
 fi
+ci/check-notices "${pkgs[@]}"
 echo "build-recipe: $dir built, and namcap reported no error it does not accept."

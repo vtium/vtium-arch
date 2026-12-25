@@ -69,7 +69,7 @@ jobs=$(ci/binary-jobs)
 # user, with only this build's work directories and no network.
 docker build -q - >"$out/builder.id" <<DOCKERFILE
 FROM $image
-RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh ncurses namcap rust libxkbcommon seatd systemd-libs fontforge
+RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh ncurses namcap rust libxkbcommon seatd systemd-libs fontforge python
 RUN useradd -u $(id -u) -M builder
 DOCKERFILE
 docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \

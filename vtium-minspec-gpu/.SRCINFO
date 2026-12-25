@@ -16,6 +16,7 @@ pkgbase = vtium-minspec-gpu
 	makedepends = git
 	makedepends = openssh
 	makedepends = fontforge
+	makedepends = python
 	depends = glibc
 	depends = libgcc
 	depends = libxkbcommon

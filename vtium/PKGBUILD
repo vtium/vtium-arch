@@ -35,7 +35,9 @@ license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause'
          'Apache-2.0' 'CC-BY-4.0')
 # fontforge runs Nerd Fonts' font patcher, which builds Cullet Mono for a
 # tag from 0.1.0-alpha.10 on.
-makedepends=('cargo' 'git' 'openssh' 'libxkbcommon' 'seatd' 'systemd-libs' 'fontforge')
+# python runs vtium's tool that writes the notices of the crates, from
+# 0.1.0-alpha.19 on.
+makedepends=('cargo' 'git' 'openssh' 'libxkbcommon' 'seatd' 'systemd-libs' 'fontforge' 'python')
 options=('!debug')
 # vtium's own source, then the font sources vtium pins in
 # tools/fonts/pins.tsv and tools/cullet-mono/pins.tsv from 0.1.0-alpha.10
@@ -216,7 +218,9 @@ build() {
 # the example configuration /etc/vtium/vtium.conf.example, the font sets in
 # /etc/vtium/fonts, the example udev rules and hwdb fragment, and LICENSE.
 # From 0.1.0-alpha.10 on, also the font files in /usr/share/vtium/fonts,
-# with Cullet Mono's notices in the package's license directory.
+# with Cullet Mono's notices in the package's license directory, and from
+# 0.1.0-alpha.19 on crate-notices.txt beside them, the copyright notices of
+# the crates that the programs link.
 # With images, also the image helper /usr/bin/vtium-image, the sysusers file
 # that creates its account, and the picture gallery tool
 # /usr/bin/vtium-gallery, a bash script. With libseat and logind, also seat

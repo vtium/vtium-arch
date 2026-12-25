@@ -15,6 +15,7 @@ pkgbase = vtium-minspec-git
 	makedepends = cargo
 	makedepends = git
 	makedepends = fontforge
+	makedepends = python
 	depends = glibc
 	depends = libgcc
 	depends = libxkbcommon

@@ -48,6 +48,10 @@ vtium check-config
 for name in vtium-config vtcfg vtium-clipboard vticlip; do
     [[ ! -e /usr/bin/$name ]]
 done
+# The licenses of the crates ask for their notices beside the programs.
+for name in vtium vtium-font-helper vtium-image; do
+    grep "^- $name [0-9]" /usr/share/licenses/vtium/crate-notices.txt
+done
 infocmp -x xterm-vtium >/dev/null
 infocmp -x vtium >/dev/null
 getent passwd vtium vtium-session vtium-image
