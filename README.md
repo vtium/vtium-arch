@@ -119,16 +119,16 @@ To hold a bump for review, add an empty file `ci/<recipe>/.no-auto-merge`: the w
 
 The [candidate and draft workflows](delivery.md) stage downloads separately from AUR recipes.
 
-`yay vtium` builds the AUR recipe from source. To test a binary install, run the following commands from this checkout on x86_64 Linux. Use an ordinary user with Docker access, Git, OpenSSH, curl, GNU tar, zstd, and a GitHub CLI that supports `gh attestation verify`.
+`yay -S vtium` builds the AUR recipes from source. To test a binary install, run the following commands from this checkout on x86_64 Linux. Use an ordinary user with Docker access, Git, OpenSSH, curl, GNU tar, zstd, and a GitHub CLI that supports `gh attestation verify`.
 
 ```sh
 ./test-binaries
 ci/build-binaries /tmp/vtium-arch-trial
 ```
 
-Choose a new directory for each build. The script checks the signed upstream tag, release checksums, and GitHub attestations for the source archive, dependency list, and vendored crates. It runs the committed `vtium` and `vtium-terminfo` recipes in an offline Arch container. The recipes compile the signed Git tree and check the font sources. To reuse a local clone or downloaded files, set `VTIUM_ARCH_REPO` to the clone's absolute path or `VTIUM_ARCH_SOURCES` to a directory of release and font archives. The checks also apply to cached files.
+Choose a new directory for each build. [`ci/target`](ci/target) names the packages: `vtium` and all that it brings, so that a download needs nothing from the AUR. They come from three programs, vtium, vtium-config and vtium-tools. For each of them, the script checks the signed tag in its own repository, the release checksums, and the GitHub attestations for the source archive, dependency list, and vendored crates. It runs the committed recipes in an offline Arch container. The recipes compile the signed Git trees and check the font sources. To reuse local clones, set `VTIUM_ARCH_REPOS` to the absolute path of a directory that holds `vtium`, `vtium-config` and `vtium-tools`. To reuse downloaded files, set `VTIUM_ARCH_SOURCES` to a directory of release and font archives. Every release has a file `SHA256SUMS`, so put each release's files in a directory of the program's name there. The checks also apply to cached files.
 
-The build keeps the two unsigned packages and `SHA256SUMS` in `pkgs/`, with the input revisions and logs in the build directory. Nothing is published. After `namcap` checks the packages, a fresh Arch container installs them with pacman and removes them. The test checks that the installation needs no compiler, claims no VT, and supplies the expected version, features, configuration, units, accounts, fonts, terminfo, and notices of the crates. Boot and live upgrade tests need a VM.
+The build keeps the six unsigned packages and `SHA256SUMS` in `pkgs/`, with the input revisions and logs in the build directory. Nothing is published. After `namcap` checks the packages, a fresh Arch container installs them with pacman and removes them. The test checks that the installation needs no compiler and claims no VT, and that each program answers. It also checks for the expected version, features, configuration, units, accounts, fonts, terminfo, and notices of the crates. Boot and live upgrade tests need a VM.
 
 To repeat the install and removal checks on the same files, run `ci/check-binaries /tmp/vtium-arch-trial/pkgs`. Use packages you built locally. The checksums detect changes between steps and carry no signature.
 
@@ -140,7 +140,7 @@ After the build above, keep Docker's local images and run the following check. P
 ci/check-binaries --signed /tmp/vtium-arch-trial
 ```
 
-The check runs three disposable containers with no external network. The first makes disposable OpenPGP keys in memory and signs two copies of the same package pair. It sends the public keys, repositories and Arch dependency cache to a test server. The server and a clean Arch client share a loopback interface. The test never imports a key on your computer, publishes a repository, or changes the files in `pkgs/`.
+The check runs three disposable containers with no external network. The first makes disposable OpenPGP keys in memory and signs two copies of the same packages. It sends the public keys, repositories and Arch dependency cache to a test server. The server and a clean Arch client share a loopback interface. The test never imports a key on your computer, publishes a repository, or changes the files in `pkgs/`.
 
 The clean Arch client first checks eight failures on a file mirror. It rejects an untrusted signer, an unsigned database, an altered database, unsigned packages with a signed database, and a modified package. It also rejects a database signed before the signer's key expired, a successor key imported without trust and the original key after retirement.
 
@@ -154,7 +154,7 @@ The same test uses [a local HTTPS server](ci/serve-redirects) to simulate the re
 
 Pacman 7.1 [examines the final URL](https://gitlab.archlinux.org/pacman/pacman/-/blob/v7.1.0/lib/libalpm/dload.c#L614-642) before requesting the signature. When the last path component contains `.pkg`, pacman appends `.sig` to the entire final URL. A query such as `?token=test` becomes `?token=test.sig`, and the download fails. The GitHub release we checked used an opaque asset ID in the path and put the filename in the query. With this layout pacman asks the original repository for the signature. Keep the exact package and signature routes together.
 
-The client installs `vtium/vtium` by name with its dependency `vtium-terminfo` using the built-in downloader and an empty cache. The test checks both redirects for each of the four files, compares the downloaded packages to the build's `SHA256SUMS`, and checks installation and removal.
+The client installs `vtium/vtium` by name using the built-in downloader and an empty cache, and pacman brings the packages that it depends on. The test checks both redirects for each package and each signature, compares the downloaded packages to the build's `SHA256SUMS`, and checks installation and removal.
 
 Repeat the install and upgrade against the approved public files from a fresh client before offering a subscription. GitHub can change its redirect layout. If pacman cannot retrieve the signatures, keep the verified direct downloads available and hold the subscription.
 
@@ -162,7 +162,7 @@ Repeat the install and upgrade against the approved public files from a fresh cl
 
 These steps describe the trial. The trial uses a local repository and disposable keys. For the public signing key, see [binary release verification](delivery.md). The SSH key on the upstream Git tag authenticates the source. Pacman uses OpenPGP to verify what it downloads.
 
-1. The signer starts in a new staging directory with the tested package pair. It verifies the digests before signing. For each package it runs `gpg --local-user "$key" --detach-sign "$pkg"`, where `key` holds the full signing fingerprint.
+1. The signer starts in a new staging directory with the tested packages. It verifies the digests before signing. For each package it runs `gpg --local-user "$key" --detach-sign "$pkg"`, where `key` holds the full signing fingerprint.
 2. The signer runs `repo-add --include-sigs --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst`. Keep the database, file list, short names such as `vtium.db`, packages, and all signatures together. See [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en).
 3. The disposable client imports the trial public key with `pacman-key --add trial.gpg` and trusts its fingerprint with `pacman-key --lsign-key "$key"`. This trial supplies the key and fingerprint together. For a real installation, verify the full fingerprint independently before granting trust. That trust applies across the pacman keyring. See [pacman-key(8)](https://man.archlinux.org/man/pacman-key.8.en).
 4. The client appends the following section to its own `/etc/pacman.conf`. The path exists only in the client container. Both the database and the packages require trusted signatures. See [pacman.conf(5)](https://man.archlinux.org/man/pacman.conf.5).
@@ -173,23 +173,25 @@ SigLevel = Required TrustedOnly
 Server = file:///tmp/repo
 ```
 
-With that repository available, an administrator can run `pacman -Syu vtium/vtium` to upgrade the system and install the console. Later `pacman -Syu` runs include updates from the repository. The trial refreshes the database separately so it can check failures before installation. Only the console and terminfo are in the trial. The AUR still provides source recipes.
+With that repository available, an administrator can run `pacman -Syu vtium/vtium` to upgrade the system and install the console. Later `pacman -Syu` runs include updates from the repository. The trial refreshes the database separately so it can check failures before installation. The trial holds the packages that `vtium` brings. The AUR still provides source recipes, and `vtium-fonts` and `vtium-full` are there alone.
 
 ### Boot the native packages and prepare a download
 
-Use the two build directories from `ci/build-binaries`. Keep the older pair and its original checksums. This example upgrades Alpha 11 to the candidate version in `vtium/.SRCINFO`. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
+Use the two build directories from `ci/build-binaries`. Keep the older packages and their original checksums. This example upgrades 0.1.0-alpha.19 to the candidate version in `vtium/.SRCINFO`. Take an older set from 0.1.0-alpha.19 or later, because the guests expect the same six packages in both. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. The guest uses the tier 3 Arch image from `make tier3-image`. Set `IMAGE` to the prepared base qcow2. The two lines of `ci/native/image.sha256` pin the prepared overlay and its pristine backing file respectively. An independently provisioned overlay can have a different digest. Review the new base and record its approved pin in the recipe before using it.
 
 ```sh
 out=$(mktemp -d)
-ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.11-1 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
+ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.19-1 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
     ci/prepare-download "$NEW_BUILD" "$out/guests" "$out/download"
 ```
 
+The driver at the present pin accepts a build of two packages, `vtium` and `vtium-terminfo`, and refuses the six of this repository. The guests can run once a driver in vtium's repository reads the packages from `SHA256SUMS` and the pin in `ci/test-native` names it.
+
 The two disposable guests use pacman without a network. They test a clean installation, upgrade under a running shell, saved look and font, UK keyboard, removal, and login after reboot. A failed boot leaves logs in the output directory. Repeat with a fresh directory. The existing container test checks signatures separately.
 
-Use a trusted build and test directory. The second command checks the run ID and candidate revision, copies only the tested package pair, checks the copies against both manifests, and writes a checksum list and install instructions. It creates a local directory for review. Keep the guest disks private. Sign the exact files and verify the public download before listing it in the release notes. These commands have no upload step.
+Use a trusted build and test directory. The second command checks the run ID and candidate revision, copies only the tested packages, checks the copies against both manifests, and writes a checksum list and install instructions. It creates a local directory for review. Keep the guest disks private. Sign the exact files and verify the public download before listing it in the release notes. These commands have no upload step.
 
 Run `./test-prepare-download` to check a missing pass, a stale run ID, a changed package, and a mismatched manifest without booting a guest.
 
