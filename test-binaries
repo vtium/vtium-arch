@@ -16,8 +16,10 @@ if [[ $1 == info ]]; then
     exit 0
 fi
 [[ $1 == run ]]
+args=("$@")
 while [[ $# -gt 0 && $1 != --cpus ]]; do shift; done
 [[ ${2-} == "$EXPECTED_CPUS" ]] || { echo "unexpected CPU count ${2-}" >&2; exit 1; }
+printf 'argument %s\n' "${args[@]}"
 echo 'reached Docker'
 SCRIPT
 chmod +x "$tmp/bin/docker"
@@ -55,6 +57,25 @@ for cpus in 4 1 12; do
         ci/check-binaries "$tmp/pkgs" | grep -x 'reached Docker'
 done
 echo 'accepted valid package manifest'
+# The container compares each file with the name and version that belong to it.
+check() { TEST_CPUS=4 EXPECTED_CPUS=4 ci/check-binaries "$@" "$tmp/pkgs" >"$tmp/log"; }
+check
+for package in "${packages[@]}"; do
+    read -r name v file <<<"$package"
+    [[ $file == "$name-$v-"@(any|x86_64).pkg.tar.zst ]]
+    grep -qxF "argument $package" "$tmp/log" || { echo "the container cannot check $file" >&2; exit 1; }
+done
+# Nothing but the option --trial lets a program print another version, and the
+# build of a release does not give it.
+TRIAL=true check
+grep -qx 'argument TRIAL=false' "$tmp/log"
+check --trial
+grep -qx 'argument TRIAL=true' "$tmp/log"
+if grep -n -e --trial ci/build-candidate .github/workflows/*.yml; then
+    echo 'the build of a release asks for a trial' >&2
+    exit 1
+fi
+echo 'only the option --trial makes a trial'
 echo 'changed' >>"$tmp/pkgs/$file"
 refuse 'modified package' 'checksums'
 sums "${native_files[@]}"

@@ -7,6 +7,7 @@ build=$(realpath -e -- "$1")
 result=$(realpath -e -- "$2")
 out=$(realpath -- "$3")
 [[ ! -e $out && ! -L $3 ]] || die 'choose a fresh output directory'
+[[ ! -e $build/trial ]] || die 'a trial is no download'
 ci=$(dirname "$(readlink -f "$0")")
 cd "$ci/.."
 # shellcheck source=ci/target

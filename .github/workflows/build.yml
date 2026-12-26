@@ -180,7 +180,8 @@ jobs:
         run: |
           shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release ci/open-bump test-open-bump test-delivery \
             ci/build-suite ci/check-suite ci/suite-runtime ci/check-notices ci/build-recipe ci/publish-aur \
-            ci/build-binaries ci/check-binaries ci/check-runtime ci/prepare-download test-binaries test-prepare-download
+            ci/build-binaries ci/check-binaries ci/check-runtime ci/prepare-download test-binaries test-prepare-download test-target
+          ./test-target
           ./test-binaries
           ./test-prepare-download
           ./test-delivery

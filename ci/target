@@ -28,19 +28,30 @@
                 a = own[i] ? own[i] : all
                 printf "%s %s-%s %s-%s-%s-%s.pkg.tar.zst\n", name[i], v, r, name[i], v, r, a } }' "$1/.SRCINFO"
     }
-    names=() versions=() native_files=()
+    # packages holds a line for each package, as packages_of prints it.
+    packages=() names=() native_files=()
     while read -r name v file; do
-        names+=("$name") versions+=("$name $v") native_files+=("$file")
+        packages+=("$name $v $file") names+=("$name") native_files+=("$file")
     done < <(for recipe in "${recipes[@]}"; do packages_of "$recipe"; done)
     [[ ${names[*]} == 'vtium-terminfo vtium-tools vtium-tools-vt vtium-console vtium-config vtium' ]] ||
         { echo "target: the recipes build ${names[*]}, which is not what vtium brings" >&2; exit 1; }
 
+    # The version of each recipe is that of the tag it names. A program that
+    # has no release yet stands at the tag v0, whose version is 0.
+    for recipe in "${recipes[@]}"; do
+        want=$(./bump-release pkgver "$(tag_of "$recipe")") || exit 1
+        v=$(sed -n 's/^\tpkgver = //p' "$recipe/.SRCINFO")
+        [[ $v == "$want" ]] ||
+            { echo "target: $recipe is at version $v, and its tag $(tag_of "$recipe") gives $want" >&2; exit 1; }
+    done
     # The metapackage vtium carries the version of the release. A new set of
     # packages for the same release takes a new pkgrel of vtium.
     upstream=$(tag_of vtium)
-    version=${versions[-1]#vtium }
-    [[ v${version%-*} == "${upstream/-alpha./alpha.}" ]] || exit 1
-    [[ $(tag_of vtium-console) == "$upstream" && $(tag_of vtium-terminfo) == "$upstream" ]] || exit 1
+    read -r _ version _ <<<"${packages[-1]}"
+    for recipe in vtium-console vtium-terminfo; do
+        [[ $(tag_of "$recipe") == "$upstream" ]] ||
+            { echo "target: $recipe builds $(tag_of "$recipe"), and vtium builds $upstream" >&2; exit 1; }
+    done
     pkgdir=build/pkgs
     checksums=build/pkgs/SHA256SUMS
     files=("${native_files[@]}")

@@ -1,0 +1,61 @@
+#!/bin/bash
+# Check that ci/target accepts only recipes that belong together: each one at
+# the version that its tag gives, and vtium's own at one tag.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cp -R ci bump-release vtium{,-console,-terminfo,-config,-tools} "$tmp/"
+cd "$tmp"
+
+# release RECIPE TAG VERSION: the recipe names TAG and is at VERSION.
+release() {
+    sed -i "s/^_tag=.*/_tag=$2/" "$1/PKGBUILD"
+    sed -i "s/^\tpkgver = .*/\tpkgver = $3/" "$1/.SRCINFO"
+}
+# target COMMAND...: the command's output with ci/target read.
+target() (
+    # shellcheck source=ci/target
+    source ci/target
+    "$@"
+)
+accept() {
+    target true || { echo "refused $1" >&2; exit 1; }
+    echo "accepted $1"
+}
+refuse() {
+    if target true >log 2>&1; then
+        echo "accepted $1" >&2
+        exit 1
+    fi
+    grep -qF "$2" log || { cat log >&2; exit 1; }
+    echo "refused $1"
+}
+all() {
+    local recipe
+    for recipe in vtium vtium-console vtium-terminfo; do release "$recipe" v0.2.0-alpha.3 0.2.0alpha.3; done
+    release vtium-config v0.2.0-alpha.1 0.2.0alpha.1
+    release vtium-tools v0.3.0 0.3.0
+}
+all
+accept 'three programs, each at a release of its own'
+# Each program's tag comes from the recipe that builds it.
+# shellcheck disable=SC2016 # the target's shell expands them
+[[ $(target eval 'for p in "${programs[@]}"; do echo "$p $(recipe_of "$p") $(tag_of "$(recipe_of "$p")")"; done') == \
+'vtium vtium-console v0.2.0-alpha.3
+vtium-config vtium-config v0.2.0-alpha.1
+vtium-tools vtium-tools v0.3.0' ]] || { echo 'a program has the tag of another' >&2; exit 1; }
+echo 'each program has its own recipe and tag'
+
+for recipe in vtium-config vtium-tools; do release "$recipe" v0 0; done
+accept 'vtium-config and vtium-tools before their first release'
+for recipe in vtium vtium-console vtium-terminfo vtium-config vtium-tools; do
+    all
+    sed -i "s/^\tpkgver = .*/\tpkgver = 0.1.9/" "$recipe/.SRCINFO"
+    refuse "$recipe at a version that is not its tag's" "$recipe is at version 0.1.9, and its tag"
+done
+for recipe in vtium-console vtium-terminfo; do
+    all
+    release "$recipe" v0.2.0-alpha.2 0.2.0alpha.2
+    refuse "$recipe at another release than vtium" "$recipe builds v0.2.0-alpha.2, and vtium builds v0.2.0-alpha.3"
+done

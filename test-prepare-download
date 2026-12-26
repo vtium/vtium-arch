@@ -27,6 +27,9 @@ reject 'guest pass'
 echo stale > "$result/passed"
 reject 'guest pass'
 echo "$run" >"$result/passed"
+touch "$build/trial"
+reject 'a trial'
+rm "$build/trial"
 first=$result/new/${files[0]}
 cp "$first" "$tmp/copy"
 printf X >>"$first"

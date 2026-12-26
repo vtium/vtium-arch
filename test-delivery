@@ -18,10 +18,13 @@ gpg --batch --passphrase '' --quick-generate-key 'release trial' ed25519 sign 1d
 cp -R ci "$tmp/"
 cd "$tmp"
 if [[ -d $top/vtium ]]; then
-    # The recipes of the packages, vtium-config and vtium-tools at a release.
-    # Until their first one they name v0.
-    cp -R "$top"/vtium{,-console,-terminfo,-config,-tools} .
-    sed -i 's/^_tag=v0$/_tag=v0.0.1/' vtium-{config,tools}/PKGBUILD
+    # The recipes of the packages, vtium-config and vtium-tools each at a
+    # release of its own. bump-release gives the version of a tag.
+    cp -R "$top"/vtium{,-console,-terminfo,-config,-tools} "$top/bump-release" .
+    for at in vtium-config=0.0.1 vtium-tools=0.0.2; do
+        sed -i "s/^_tag=.*/_tag=v${at#*=}/" "${at%=*}/PKGBUILD"
+        sed -i "s/^\tpkgver = .*/\tpkgver = ${at#*=}/" "${at%=*}/.SRCINFO"
+    done
     export GITHUB_REPOSITORY=vtium/vtium-arch
     signer=vtium-console/allowed_signers
 else
@@ -155,7 +158,7 @@ for f in "${sign[@]}"; do
 done
 cp review/delivery.json receipt-original
 for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"' \
-    '.build.sources[2].tag="v0.0.2"' 'del(.build.packages[-1])'; do
+    '.build.sources[2].tag="v0.0.3"' 'del(.build.packages[-1])'; do
     jq "$change" receipt-original >review/delivery.json
     reject ci/delivery approve review
 done

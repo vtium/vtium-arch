@@ -3,9 +3,17 @@
 set -euo pipefail
 die() { echo "build-binaries: $*" >&2; exit 1; }
 
-[[ $# == 1 ]] || die 'usage: ci/build-binaries NEW_DIRECTORY'
+# With --trial, the programs may print another version than their packages have
+# (ci/check-binaries). ci/prepare-download refuses such a build.
+trial=()
+if [[ ${1-} == --trial ]]; then
+    trial=(--trial)
+    shift
+fi
+[[ $# == 1 && $1 != --* ]] || die 'usage: ci/build-binaries [--trial] NEW_DIRECTORY'
 mkdir -m700 -- "$1" || die 'choose a new directory for each build'
 out=$(realpath -- "$1")
+[[ ${#trial[@]} == 0 ]] || touch "$out/trial"
 top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$top"
 # shellcheck source=ci/target
@@ -133,4 +141,4 @@ while IFS= read -r line; do
         grep -qE -f "$out/namcap.allow" <<<"$line" || die "$line"
     fi
 done <"$out/namcap.log"
-"$top/ci/check-binaries" "$out/pkgs" 2>&1 | tee "$out/runtime.log"
+"$top/ci/check-binaries" "${trial[@]}" "$out/pkgs" 2>&1 | tee "$out/runtime.log"

@@ -3,15 +3,22 @@
 set -euo pipefail
 die() { echo "check-binaries: $*" >&2; exit 1; }
 
-signed=false
+# --trial accepts programs that print another version than their packages have.
+# Only the command line can say so, and ci/build-candidate, which makes the
+# packages of a release, never does.
+trial=false signed=false
+if [[ ${1-} == --trial ]]; then
+    trial=true
+    shift
+fi
 if [[ $# == 2 && $1 == --signed ]]; then
     signed=true
     build=$(realpath -- "$2")
     dir=$build/pkgs
-elif [[ $# == 1 ]]; then
+elif [[ $# == 1 && $1 != --* ]]; then
     dir=$(realpath -- "$1")
 else
-    die 'usage: ci/check-binaries PACKAGE_DIR | ci/check-binaries --signed BUILD_DIR'
+    die 'usage: ci/check-binaries [--trial] PACKAGE_DIR | ci/check-binaries [--trial] --signed BUILD_DIR'
 fi
 cd "$(dirname "$0")/.."
 top=$PWD
@@ -43,7 +50,7 @@ if "$signed"; then
 fi
 jobs=$("$top/ci/binary-jobs")
 client=(docker run --rm -i --cpus "$jobs" "${mounts[@]}" -w /pkgs
-    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed"
+    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed" -e TRIAL="$trial"
     -v "$top/ci/check-runtime:/check-runtime:ro")
 if "$signed"; then
     # Share only loopback between the HTTPS fixture and the client.
@@ -58,7 +65,7 @@ if "$signed"; then
     docker exec "$web" tar -cf - -C /tmp repo unsigned successor sync pkg trial.crt |
         "${client[@]}" --pull=never --network "container:$web" \
         -v "$top/ci/check-signed-install:/check-signed-install:ro" \
-        "$base" bash /check-runtime "$date" "$upstream" "${versions[@]}"
+        "$base" bash /check-runtime "$date" "$upstream" "${packages[@]}"
     # Require a fresh fetch of each package and its detached signature.
     requests=$(docker logs "$web" 2>&1)
     for file in "${native_files[@]}"; do
@@ -70,5 +77,5 @@ if "$signed"; then
         done
     done
 else
-    "${client[@]}" "$base" bash /check-runtime "$date" "$upstream" "${versions[@]}"
+    "${client[@]}" "$base" bash /check-runtime "$date" "$upstream" "${packages[@]}"
 fi
