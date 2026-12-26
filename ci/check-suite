@@ -2,19 +2,20 @@
 # Install, upgrade and remove the packages that ci/build-suite built, each
 # scenario in a clean Arch container of its own.
 #
-#   ci/check-suite BUILD_DIRECTORY OLD_PACKAGES [SCENARIO...]
+#   ci/check-suite BUILD_DIRECTORY EARLIER_BUILD OLD_PACKAGES [SCENARIO...]
 #
-# OLD_PACKAGES is a folder with the published packages to upgrade from:
-# vtium and vtium-terminfo, and vtium-full with vtium-fonts for the scenario
-# upgrade-full. ci/suite-runtime holds the scenarios and says what each one
-# checks. The containers have no network. Arch's own packages come from a
+# EARLIER_BUILD is the directory of a build with a lower TRIAL, which the
+# scenario upgrade starts from. OLD_PACKAGES is a folder with the published
+# vtium and vtium-terminfo from before 0.1.0-alpha.19. ci/suite-runtime holds
+# the scenarios and says what each one checks. The containers have no network. Arch's own packages come from a
 # cache that the image downloads first, and none of them is installed yet.
 set -euo pipefail
 die() { echo "check-suite: $*" >&2; exit 1; }
-[[ $# -ge 2 ]] || die 'usage: ci/check-suite BUILD_DIRECTORY OLD_PACKAGES [SCENARIO...]'
+[[ $# -ge 3 ]] || die 'usage: ci/check-suite BUILD_DIRECTORY EARLIER_BUILD OLD_PACKAGES [SCENARIO...]'
 build=$(realpath -e -- "$1")
-old=$(realpath -e -- "$2")
-scenarios=("${@:3}")
+older=$(realpath -e -- "$2/pkgs")
+old=$(realpath -e -- "$3")
+scenarios=("${@:4}")
 cd "$(dirname "$0")/.."
 [[ ${#scenarios[@]} -gt 0 ]] || mapfile -t scenarios < <(sed -n 's/^scenario_\([a-z_]*\)() {.*/\1/p' ci/suite-runtime | tr _ -)
 date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
@@ -32,7 +33,7 @@ mkdir -p "$build/checks"
 failed=()
 for scenario in "${scenarios[@]}"; do
     log=$build/checks/$scenario.log
-    if docker run --rm --network none --cpus "$jobs" -v "$build/pkgs:/pkgs:ro" -v "$old:/old:ro" \
+    if docker run --rm --network none --cpus "$jobs" -v "$build/pkgs:/pkgs:ro" -v "$older:/older:ro" -v "$old:/old:ro" \
         -v "$PWD/ci/suite-runtime:/suite-runtime:ro" "$image" bash /suite-runtime "$scenario" >"$log" 2>&1; then
         echo "ok   $scenario"
     else

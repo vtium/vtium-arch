@@ -3,21 +3,22 @@
 # releases exist. Never sign with a real key, upload or publish.
 #
 #   VTIUM_TREE=DIR VTIUM_CONFIG_TREE=DIR VTIUM_TOOLS_TREE=DIR \
-#       ci/build-suite NEW_DIRECTORY [RECIPE...]
+#       [TRIAL=N] ci/build-suite NEW_DIRECTORY [RECIPE...]
 #
 # Each tree is a clone of that repository, and its HEAD stands in for the
 # next release. The script makes the release files there, as the release
 # workflow does, and signs a tag with a scratch key in a copy of the clone.
 # It then runs this checkout's committed bump-release on a copy of the
 # recipes, so the tag and the checksums arrive the way they will at the
-# release. The trial tag is the recipes' present tag with .90 after it. It
-# sorts after that release and before the next one.
+# release. The trial tag is the recipes' present tag with .90 after it, or
+# with .N for TRIAL=N. It sorts after that release and before the next one,
+# and two trials with different numbers rehearse an upgrade.
 #
 # Two things can differ from the real recipes. allowed_signers names the
-# scratch key. And vtium-config and vtium-tools each name the oldest vtium
-# they accept. While the present release is older than that, as before
-# 0.1.0alpha.19, the trial's version takes its place there, so that the trial
-# packages install together. From then on both recipes keep the version they
+# scratch key. And the consoles, vtium-config and vtium-tools name the oldest
+# vtium they accept, 0.1.0alpha.19. While the present release is older than
+# that, the version of trial 90 takes its place there, so that the trial
+# packages install together. From then on the recipes keep the version they
 # name.
 #
 # Each recipe builds without a network, in a container that holds
@@ -42,25 +43,29 @@ mkdir "$out"/{bin,inputs,files,build,pkgs,logs}
 
 git clone -q "$top" "$out/recipes"
 cd "$out/recipes"
-now=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
-trial=$now.90
+now=$(sed -n 's/^_tag=//p' vtium-console/PKGBUILD)
+number=${TRIAL:-90}
+[[ $number =~ ^9[0-9]$ ]] || die 'TRIAL is a number from 90 to 99'
+trial=$now.$number
 version=$(./bump-release pkgver "$trial")
 present=$(./bump-release pkgver "$now")
 [[ $(vercmp "$version" "$present") == 1 ]] || die "$version does not sort after $present"
 echo "$version sorts after $present" | tee "$out/inputs.txt"
-# vtium-config depends on vtium>=FLOOR, and vtium-tools conflicts with
-# vtium<FLOOR.
-for recipe in vtium-config vtium-tools; do
-    floor=$(sed -n "s/.*'vtium[<>]=\{0,1\}\([^']*\)'.*/\1/p" "$recipe/PKGBUILD")
-    [[ $floor =~ ^[0-9a-z.]+$ ]] || die "$recipe/PKGBUILD does not name the oldest vtium it accepts"
-    if [[ $(vercmp "$present" "$floor") == -1 ]]; then
-        [[ $(vercmp "$version" "$floor") == -1 ]] || die "$version does not sort before $floor, which $recipe asks for"
-        sed -i "s/\('vtium[<>]=\{0,1\}\)$floor'/\1$version'/" "$recipe/PKGBUILD"
-        echo "$recipe accepts vtium from $version on, in place of $floor" | tee -a "$out/inputs.txt"
-    else
-        echo "$recipe accepts vtium from $floor on" | tee -a "$out/inputs.txt"
-    fi
-done
+# vtium-config depends on vtium-console>=FLOOR, and it, vtium-tools and the
+# consoles conflict with vtium<FLOOR.
+names="'vtium\(-console\)\?[<>]=\?"
+mapfile -t floors < <(sed -n "s/.*$names\([^']*\)'.*/\2/p" -- */PKGBUILD | sort -u)
+[[ ${#floors[@]} == 1 && ${floors[0]} =~ ^[0-9a-z.]+$ ]] || die "the recipes name ${#floors[@]} oldest versions of vtium, not one: ${floors[*]}"
+floor=${floors[0]}
+if [[ $(vercmp "$present" "$floor") == -1 ]]; then
+    first=$present.90
+    [[ $(vercmp "$version" "$floor") == -1 ]] || die "$version does not sort before $floor, which the recipes ask for"
+    sed -i "s/\($names\)$floor'/\1$first'/" -- */PKGBUILD
+    floor="$first on, in place of $floor"
+else
+    floor="$floor on"
+fi
+echo "the recipes accept vtium from $floor" | tee -a "$out/inputs.txt"
 
 ssh-keygen -q -t ed25519 -N '' -C trial -f "$out/key"
 printf 'trial@example.com namespaces="git" %s\n' "$(cut -d' ' -f1,2 "$out/key.pub")" >"$out/allowed_signers"
@@ -148,7 +153,7 @@ for recipe in "${recipes[@]}"; do
     mkdir "$out/build/$recipe"
     cp -R "$recipe" "$out/build/$recipe/"
     case $recipe in
-    vtium | vtium-git | vtium-minspec*) tar --zstd -xf "$out/inputs/vtium-${trial#v}-vendor.tar.zst" -C "$out/build/$recipe" ;;
+    vtium-console | vtium-git | vtium-minspec*) tar --zstd -xf "$out/inputs/vtium-${trial#v}-vendor.tar.zst" -C "$out/build/$recipe" ;;
     esac
     echo "build-suite: $recipe, with $needs"
     # -d skips the check for this repository's own packages.
