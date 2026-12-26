@@ -9,9 +9,9 @@
 #
 # Before it builds DIR, it builds and installs each recipe of this
 # repository that DIR depends on, since no pacman repository carries them:
-# vtium depends on vtium-terminfo, and vtium-git on vtium-terminfo-git. A
-# release recipe checks its tag's signature against its own
-# allowed_signers, so the build imports no key.
+# vtium-console depends on vtium-terminfo, and vtium-git on
+# vtium-terminfo-git. A release recipe checks its tag's signature against its
+# own allowed_signers, so the build imports no key.
 #
 # Each package that holds a compiled program must carry the notices of the
 # crates it links (ci/check-notices).
@@ -33,17 +33,17 @@ cd "$top"
 dir=${1%/}
 [ -f "$dir/PKGBUILD" ] || die "$dir has no PKGBUILD"
 
-# The recipes of this repository that DIR's packages depend on. A package can
-# come from a recipe of another name, as vtium-tools-vt comes from
-# vtium-tools, so the .SRCINFO files say which recipe builds it. When none
-# builds a package of that name, the recipe that provides the name counts, as
-# vtium-tools does for vtium-tools-vt with _vt_package=no.
+# The recipes of this repository that DIR's packages depend on, to run or to
+# build. A package can come from a recipe of another name, as vtium-tools-vt
+# comes from vtium-tools, so the .SRCINFO files say which recipe builds it.
+# When none builds a package of that name, the recipe that provides the name
+# counts, as vtium-tools does for vtium-tools-vt with _vt_package=no.
 local_deps() {
 	awk -v dir="$1" '
 		FNR == 1 { here = FILENAME; gsub(/^\.\/|\/\.SRCINFO$/, "", here) }
 		$1 == "pkgname" { recipe[$3] = here }
 		$1 == "provides" { sub(/[<>=:].*/, "", $3); provider[$3] = here }
-		here == dir && $1 == "depends" { sub(/[<>=:].*/, "", $3); need[$3] }
+		here == dir && ($1 == "depends" || $1 == "makedepends") { sub(/[<>=:].*/, "", $3); need[$3] }
 		END {
 			for (d in need) {
 				from = d in recipe ? recipe[d] : provider[d]
