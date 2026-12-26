@@ -105,6 +105,8 @@ The watcher, `.github/workflows/update.yml`, looks for a new release of vtium, v
 
 `vtium-config` and `vtium-tools` release at times of their own. `./bump-release vtium-config` and `./bump-release vtium-tools` each look at the releases of that repository and move its recipe alone. Each one also writes the SHA-256 of the release's vendor archive into the recipe. The SHA-256 comes from the release's `SHA256SUMS`, after `gh attestation verify` has checked that the repository's own release workflow made that file from the tag's commit. The recipe's `url` names the repository. The watcher runs all three commands. While a program has no release yet, its run says so in a notice and changes nothing.
 
+`vtium-config` and `vtium-tools` cannot build before their first release, and `gate` requires every recipe to build. So the first bumps of all three programs go into one branch, `feat/a19-suite`, because three pull requests of their own would each stay red.
+
 ### The Arch that CI builds on
 
 The build runs every job that calls pacman in one pinned Arch, so a package that Arch ships later cannot turn a green build red. Each job's container image is `archlinux:base-devel@sha256:...`, named by digest, and each job's first step points pacman at the [Arch Linux Archive](https://archive.archlinux.org/) on the date `ARCH_ARCHIVE_DATE`, which `build.yml` sets once, before its first pacman call. The date is the one vtium's Cullet Mono container uses, so both build FontForge 20251009-5 against woff2 1.0.2-7.
