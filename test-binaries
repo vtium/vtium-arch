@@ -1,7 +1,9 @@
 #!/bin/bash
-# Check that only the expected package pair can reach the runtime container.
+# Check that only the expected packages can reach the runtime container.
 set -euo pipefail
 cd "$(dirname "$0")"
+# shellcheck source=ci/target
+source ci/target
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/pkgs"
@@ -31,17 +33,23 @@ refuse() {
 }
 
 refuse 'empty directory' 'missing package'
-for name in vtium vtium-terminfo; do
-    file=$(awk -v p="$name" '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} $1=="arch"{a=$3} END{print p "-" v "-" r "-" a ".pkg.tar.zst"}' "$name/.SRCINFO")
-    echo "$name" > "$tmp/pkgs/$file"
+# A download holds everything that vtium brings. Each package missing is
+# refused, whichever one it is.
+[[ ${names[*]} == 'vtium-terminfo vtium-tools vtium-tools-vt vtium-console vtium-config vtium' ]]
+for file in "${native_files[@]}"; do echo "$file" >"$tmp/pkgs/$file"; done
+for file in "${native_files[@]}"; do
+    mv "$tmp/pkgs/$file" "$tmp/aside"
+    refuse "a download without $file" "missing package $file"
+    mv "$tmp/aside" "$tmp/pkgs/$file"
 done
+sums() { (cd "$tmp/pkgs" && sha256sum -- "$@" >SHA256SUMS); }
 refuse 'absent checksums' 'checksums'
-(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst > SHA256SUMS)
+sums "${native_files[@]:1}"
 refuse 'truncated manifest' 'checksums'
 touch "$tmp/pkgs/stale.pkg.tar.zst"
 refuse 'extra package' 'unexpected package'
 rm "$tmp/pkgs/stale.pkg.tar.zst"
-(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+sums "${native_files[@]}"
 for cpus in 4 1 12; do
     TEST_CPUS=$cpus EXPECTED_CPUS=$((cpus < 6 ? cpus : 6)) \
         ci/check-binaries "$tmp/pkgs" | grep -x 'reached Docker'
@@ -49,7 +57,7 @@ done
 echo 'accepted valid package manifest'
 echo 'changed' >>"$tmp/pkgs/$file"
 refuse 'modified package' 'checksums'
-(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+sums "${native_files[@]}"
 mv "$tmp/pkgs/$file" "$tmp/copied"
 ln -s "$tmp/copied" "$tmp/pkgs/$file"
 refuse 'package symlink' 'missing package'
@@ -60,7 +68,7 @@ fi
 grep -qF 'new directory' "$tmp/log" || { cat "$tmp/log"; exit 1; }
 echo 'rejected existing build directory'
 
-# Signing must refuse an incomplete build, and validate the pair before
+# Signing must refuse an incomplete build, and validate the packages before
 # starting Docker even if the local builder image disappeared.
 mv "$tmp/copied" "$tmp/pkgs/$file"
 printf 'sha256:%064d\n' 0 >"$tmp/builder.id"
@@ -74,6 +82,6 @@ signed_refuse() {
 }
 echo changed >>"$tmp/pkgs/$file"
 signed_refuse 'changed signing input' 'checksums'
-(cd "$tmp/pkgs" && sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst > SHA256SUMS)
+sums "${native_files[@]}"
 echo 'archlinux:latest' >"$tmp/builder.id"
 signed_refuse 'unpinned builder' 'builder.id'

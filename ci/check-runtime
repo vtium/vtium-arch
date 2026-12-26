@@ -1,7 +1,12 @@
 #!/bin/bash
 # Container entry point shared by the package and repository checks.
 set -euo pipefail
-[[ -f /.dockerenv && $PWD == /pkgs && $# == 4 ]] || exit 1
+[[ -f /.dockerenv && $PWD == /pkgs && $# -gt 2 ]] || exit 1
+# The arguments are the Arch archive's date, vtium's tag, and then the name and
+# version of each package.
+date=$1 tag=$2
+want=$(printf '%s\n' "${@:3}" | LC_ALL=C sort)
+mapfile -t names < <(cut -d' ' -f1 <<<"$want")
 no_compiler() {
     for program in gcc cc clang rustc cargo; do
         if command -v "$program"; then
@@ -20,8 +25,8 @@ no_vt_links() {
 }
 no_compiler
 sha256sum --check --strict <<<"$CHECKSUMS"
-metadata=$(pacman -Qp ./vtium-[0-9]*.pkg.tar.zst ./vtium-terminfo-*.pkg.tar.zst)
-if [[ $metadata != "$(printf '%s\n' "$3" "$4")" ]]; then
+metadata=$(pacman -Qp ./*.pkg.tar.zst | LC_ALL=C sort)
+if [[ $metadata != "$want" ]]; then
     echo "unexpected package names or versions in the archives" >&2
     echo "$metadata" >&2
     exit 1
@@ -30,7 +35,7 @@ if [[ ${SIGNED:?} == true ]]; then
     # shellcheck source=ci/check-signed-install
     source /check-signed-install
 else
-    echo "Server = https://archive.archlinux.org/repos/$1/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+    echo "Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
     sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
     pacman -Syu --noconfirm
     pacman -U --noconfirm ./*.pkg.tar.zst 2>&1 | tee /tmp/install.log
@@ -38,20 +43,28 @@ fi
 grep -F 'vtium claimed no VT' /tmp/install.log
 no_compiler
 no_vt_links
-pacman -Qk vtium vtium-terminfo
+pacman -Qk "${names[@]}"
+[[ $(pacman -Qq | grep '^vtium' | LC_ALL=C sort) == "$(printf '%s\n' "${names[@]}")" ]]
 vtium --version | tee /tmp/version
-grep -Fx "vtium ${2#v}" /tmp/version
-grep -Fx "revision $2" /tmp/version
+grep -Fx "vtium ${tag#v}" /tmp/version
+grep -Fx "revision $tag" /tmp/version
 grep -Fx 'features bidi filters gpu images libseat logind scroll-pan session-processes split' /tmp/version
 vtium check-config
-# The configuration tool and the clipboard tool have packages of their own.
-for name in vtium-config vtcfg vtium-clipboard vticlip; do
-    [[ ! -e /usr/bin/$name ]]
+# The configuration tool and the tools answer under each of their names.
+for name in vtium-config vtcfg vtium-tools vt vtium-clipboard vticlip; do
+    "$name" --version
 done
+vtium config --version
 # The licenses of the crates ask for their notices beside the programs.
-for name in vtium vtium-font-helper vtium-image; do
-    grep "^- $name [0-9]" /usr/share/licenses/vtium/crate-notices.txt
-done
+while read -r package name; do
+    grep "^- $name [0-9]" "/usr/share/licenses/$package/crate-notices.txt"
+done <<'PROGRAMS'
+vtium-console vtium
+vtium-console vtium-font-helper
+vtium-console vtium-image
+vtium-config vtium-config
+vtium-tools vtium-tools
+PROGRAMS
 infocmp -x xterm-vtium >/dev/null
 infocmp -x vtium >/dev/null
 getent passwd vtium vtium-session vtium-image
@@ -63,9 +76,9 @@ test -s /etc/pam.d/vtium
 for font in /usr/share/vtium/fonts/{CulletMono-Regular.ttf,CulletMono-Bold.ttf,ter-u16n.bdf.gz,unifont_all-*.hex}; do
     test -s "$font"
 done
-pacman -R --noconfirm vtium vtium-terminfo
+pacman -R --noconfirm "${names[@]}"
 no_vt_links
-for path in /usr/bin/vtium* /usr/share/terminfo/{x/xterm-vtium,v/vtium} \
+for path in /usr/bin/{vtium*,vt,vtcfg,vticlip} /usr/share/terminfo/{x/xterm-vtium,v/vtium} \
     /usr/lib/systemd/system/vtium*@.service /etc/pam.d/vtium /usr/share/vtium/fonts/*; do
     [[ ! -e $path && ! -L $path ]]
 done

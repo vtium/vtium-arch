@@ -16,7 +16,7 @@ gpg --batch --export "$key" >trial.gpg
 mkdir /unsigned
 ln ./*.pkg.tar.zst /unsigned
 (cd /unsigned && repo-add --sign --key "$key" vtium.db.tar.gz ./*.pkg.tar.zst >&2)
-sign_pair() {
+sign_all() {
     local pkg
     sha256sum --check --strict <<<"$CHECKSUMS" >&2
     for pkg in *.pkg.tar.zst; do
@@ -24,7 +24,7 @@ sign_pair() {
     done
     repo-add --include-sigs --sign --key "$1" vtium.db.tar.gz ./*.pkg.tar.zst >&2
 }
-sign_pair "$key"
+sign_all "$key"
 # Sign the same package bytes and a new database with a second key.
 mkdir /successor
 # The client damages a copy in /repo during the tamper test.
@@ -36,7 +36,7 @@ cp ./*.pkg.tar.zst /successor
     [[ $next =~ ^[A-F0-9]{40}$ && $next != "$key" ]]
     echo "$next" >fingerprint
     gpg --batch --export "$next" >trial.gpg
-    sign_pair "$next"
+    sign_all "$next"
 )
 # Make a signature that predates expiry, without changing the client clock.
 old=$(date -u -d '2 days ago' +%s)

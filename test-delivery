@@ -18,9 +18,12 @@ gpg --batch --passphrase '' --quick-generate-key 'release trial' ed25519 sign 1d
 cp -R ci "$tmp/"
 cd "$tmp"
 if [[ -d $top/vtium ]]; then
-    cp -R "$top/vtium" .
+    # The recipes of the packages, vtium-config and vtium-tools at a release.
+    # Until their first one they name v0.
+    cp -R "$top"/vtium{,-console,-terminfo,-config,-tools} .
+    sed -i 's/^_tag=v0$/_tag=v0.0.1/' vtium-{config,tools}/PKGBUILD
     export GITHUB_REPOSITORY=vtium/vtium-arch
-    signer=vtium/allowed_signers
+    signer=vtium-console/allowed_signers
 else
     cp -R "$top/debian" "$top/sources.tsv" .
     export GITHUB_REPOSITORY=vtium/vtium-debian
@@ -56,7 +59,8 @@ case "$*" in
         while [[ $1 != -D ]]; do shift; done
         cp candidate/* "$2/" ;;
     'attestation verify '*)
-        test ! -f untrusted ;;
+        test ! -f untrusted
+        echo "${3##*/}" >>"$FIXTURE/attested" ;;
     'api --paginate repos/'*'/releases?per_page=100')
         cat "$FIXTURE/releases.json" ;;
     'release create '*)
@@ -74,10 +78,10 @@ GH
 chmod +x bin/gh
 # shellcheck source=ci/target
 source ci/target
-mkdir -p "$pairdir" candidate result/new result/old result/{clean/{install,login},upgrade/{old,live,login,remove,getty}}
-for pkg in "${native_files[@]}"; do printf '%s\n' "$pkg" >"$pairdir/$pkg"; done
-(cd "$pairdir"; sha256sum "${native_files[@]}") >"$checksums"
-cp "$pairdir"/"${native_files[0]}" "$pairdir"/"${native_files[1]}" result/new/
+mkdir -p "$pkgdir" candidate result/new result/old result/{clean/{install,login},upgrade/{old,live,login,remove,getty}}
+for pkg in "${native_files[@]}"; do printf '%s\n' "$pkg" >"$pkgdir/$pkg"; done
+(cd "$pkgdir"; sha256sum "${native_files[@]}") >"$checksums"
+cp "${native_files[@]/#/$pkgdir/}" result/new/
 LC_ALL=C sort "$checksums" >result/new/SHA256SUMS
 run=0123456789abcdef0123456789abcdef
 echo "$run" >result/passed
@@ -85,7 +89,26 @@ echo "$run" >result/passed
 echo previous >result/old/SHA256SUMS
 for dir in result/{clean,upgrade}/*; do echo "$run" >"$dir/events.log"; done
 jq -n --arg sha "$GITHUB_SHA" '{path:".github/workflows/candidate.yml",event:"workflow_dispatch",head_branch:"main",head_sha:$sha,run_attempt:1,conclusion:"success"}' > run.json
-ci/delivery gather 0123456789abcdef0123456789abcdef01234567 candidate
+one=0123456789abcdef0123456789abcdef01234567
+commits=${programs[*]/*/$one}
+# A build names the commit of each program, and holds every package.
+for wrong in "$one" "$commits $one" "${commits/0123/xyz}" ''; do
+    if ci/delivery gather "$wrong" candidate >test-output 2>&1; then
+        echo "accepted the commits '$wrong'" >&2
+        exit 1
+    fi
+    rm -f candidate/*
+done
+for pkg in "${native_files[@]}"; do
+    mv "$pkgdir/$pkg" copy
+    if ci/delivery gather "$commits" candidate >test-output 2>&1; then
+        echo "accepted a build without $pkg" >&2
+        exit 1
+    fi
+    mv copy "$pkgdir/$pkg"
+    rm -f candidate/*
+done
+ci/delivery gather "$commits" candidate
 echo '[]' > releases.json
 reject() {
     if "$@" >test-output 2>&1; then echo "unexpected success: $*" >&2; exit 1; fi
@@ -98,11 +121,16 @@ mv untrusted rejected
 sed -i 's/success/failure/' run.json
 reject ci/delivery download 123 download2
 sed -i 's/failure/success/' run.json
-cp candidate/"${files[0]}" copy
-echo corrupted >candidate/"${files[0]}"
-reject ci/delivery download 123 download3
-mv copy candidate/"${files[0]}"
+for f in "${files[@]}"; do
+    cp "candidate/$f" copy
+    echo corrupted >"candidate/$f"
+    reject ci/delivery download 123 "download-$f"
+    mv copy "candidate/$f"
+done
+rm -f attested
 ci/delivery download 123 approved
+# Each file of the candidate counts only with an attestation of its own.
+cmp attested <(printf '%s\n' "${files[@]}" SHA256SUMS build.json)
 cp result/passed saved
 echo stale >result/passed
 reject ci/delivery review 123 clone image old previous test-1
@@ -118,12 +146,16 @@ ci/delivery review 123 clone image old previous test-4
 mv test-4/review review
 reject ci/delivery approve review
 for f in "${sign[@]}"; do gpg --batch --detach-sign "review/$f"; done
-cp "review/${sign[0]}.sig" copy
-echo wrong >"review/${sign[0]}.sig"
-reject ci/delivery approve review
-mv copy "review/${sign[0]}.sig"
+for f in "${sign[@]}"; do
+    mv "review/$f.sig" copy
+    reject ci/delivery approve review
+    echo wrong >"review/$f.sig"
+    reject ci/delivery approve review
+    mv copy "review/$f.sig"
+done
 cp review/delivery.json receipt-original
-for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"'; do
+for change in '.build.recipe="stale"' '.guest.driver="stale"' '.guest.logs="wrong"' '.guest.id="wrong"' '.build.packages[0].sha256="wrong"' \
+    '.build.sources[2].tag="v0.0.2"' 'del(.build.packages[-1])'; do
     jq "$change" receipt-original >review/delivery.json
     reject ci/delivery approve review
 done
@@ -137,6 +169,11 @@ git tag -d "$tag"
 jq -cS '.delivery.guest.images="stale"' message >bad-message
 git tag -s -F bad-message "$tag"
 reject ci/delivery assemble wrong-images
+git tag -d "$tag"
+# The approval names the commits of all three programs as the build does.
+jq -cS '.delivery.build.sources[1].commit="0123456789abcdef0123456789abcdef01234568"' message >bad-message
+git tag -s -F bad-message "$tag"
+reject ci/delivery assemble wrong-commit
 git tag -d "$tag"
 git tag -s -F message "$tag"
 sed -i 's/"run_attempt": 1/"run_attempt": 2/' run.json

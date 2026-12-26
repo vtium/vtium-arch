@@ -1,15 +1,25 @@
-# Sourced only by the guest check on the test disc.
+# Sourced only by the guest check on the test disc. The driver names these
+# functions for the two packages that a release once had. The disc holds every
+# package of a release, which vtium depends on.
+release='vtium vtium-config vtium-console vtium-terminfo vtium-tools vtium-tools-vt'
+
 install_pair() {
     if [ "$1" = live ]; then
         test "$(vercmp "$2" "$3")" -gt 0
     fi
     pacman -U --noconfirm ./*.pkg.tar.zst
+    # shellcheck disable=SC2086 # one package a word
+    test "$(pacman -Q $release)" = "$(pacman -Qp ./*.pkg.tar.zst | LC_ALL=C sort)"
 }
 
+# vtium-config and vtium-tools have versions of their own.
 expect_pair() {
-    test "$(pacman -Q vtium vtium-terminfo)" = "$(printf 'vtium %s\nvtium-terminfo %s' "$1" "$1")"
+    # shellcheck disable=SC2086 # one package a word
+    pacman -Q $release >/dev/null
+    test "$(pacman -Q vtium)" = "vtium $1"
 }
 
 remove_pair() {
-    pacman -R --noconfirm vtium vtium-terminfo
+    # shellcheck disable=SC2086 # one package a word
+    pacman -R --noconfirm $release
 }

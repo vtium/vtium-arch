@@ -1,9 +1,9 @@
 #!/bin/bash
-# Produce the two tested archives and build manifest. Disposable keys and
+# Produce the tested archives and the build manifest. Disposable keys and
 # trial databases never enter the candidate directory.
 set -euo pipefail
 ci/build-binaries build
 ci/check-binaries --signed build
 mkdir candidate
-source_commit=$(awk '$1=="upstream"{print $3}' build/inputs.txt)
-ci/delivery gather "$source_commit" candidate
+source_commits=$(awk '$1=="upstream"{print $4}' build/inputs.txt | paste -sd' ')
+ci/delivery gather "$source_commits" candidate

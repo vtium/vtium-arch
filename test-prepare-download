@@ -2,11 +2,11 @@
 # Check the handoff from a trusted guest job without starting a VM.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
-ci=$PWD/ci
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' "$ci/../vtium/.SRCINFO")
-files=("vtium-terminfo-$version-any.pkg.tar.zst" "vtium-$version-x86_64.pkg.tar.zst")
+# shellcheck source=ci/target
+source ci/target
+[[ ${#files[@]} == 6 ]]
 build=$tmp/build
 result=$tmp/result
 out=$tmp/download
