@@ -32,6 +32,8 @@ yay -S vtium
 
 Your `/etc/vtium/vtium.conf` and `/etc/vtium/batch.conf` stay as they are. pacman keeps a font set that you edited under `/etc/vtium/fonts` beside the new one, with `.pacsave` at the end of its name. The install claims the free VTs again, as every first install does.
 
+An upgrade of `vtium-git` from that time goes through without a question, and `vtium-config` and the tools are gone after it. Run `yay -S vtium` to get them back.
+
 ## The recipes
 
 | Directory | What it builds | What it builds from |
