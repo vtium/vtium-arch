@@ -8,6 +8,8 @@
 #                              that repository
 #   ./bump-release git-recipes move the -git recipes to the tag the release
 #                              recipes build now
+#   ./bump-release rebuild     raise the pkgrel of every recipe of a signed
+#                              download, for a new set of its packages
 #   ./bump-release pkgver TAG  print the pkgver for TAG, such as 0.1.0alpha.6
 #                              for v0.1.0-alpha.6
 #
@@ -44,6 +46,12 @@
 # after the new one, such as a pkgver that makepkg wrote after a build from
 # main. bump-release git-recipes moves the -git recipes the same way to the
 # tag the release recipes build now, and changes nothing else.
+#
+# bump-release rebuild adds 1 to the pkgrel of each recipe that ci/target
+# lists and makes its .SRCINFO again. Two builds of one recipe differ in their
+# bytes, so a set that is built again needs new file names, and pacman tells
+# two packages apart by their versions alone. It prints each recipe with its
+# new version. It asks GitHub nothing.
 #
 # bump-release asks GitHub's API for the upstream's releases, leaves out
 # drafts, and takes the release whose pkgver pacman's vercmp sorts highest. When
@@ -109,7 +117,7 @@ pkgver_of() {
 	printf '%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[4]}"
 }
 
-usage="usage: bump-release [vtium-config|vtium-tools], bump-release git-recipes, or bump-release pkgver TAG"
+usage="usage: bump-release [vtium-config|vtium-tools], bump-release git-recipes, bump-release rebuild, or bump-release pkgver TAG"
 mode=bump
 repo=vtium/vtium
 case ${1-} in
@@ -118,9 +126,9 @@ pkgver)
 	pkgver_of "$2" || die "the tag '$2' has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
 	exit 0
 	;;
-git-recipes)
+git-recipes | rebuild)
 	[ $# = 1 ] || die "$usage"
-	mode=git-recipes
+	mode=$1
 	;;
 vtium-config | vtium-tools)
 	[ $# = 1 ] || die "$usage"
@@ -158,6 +166,22 @@ srcinfo() {
 
 top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$top"
+
+if [ "$mode" = rebuild ]; then
+	# shellcheck source=/dev/null
+	names=$(source ci/target && echo "${recipes[*]}") || die "ci/target refuses the recipes, so there is no set to raise"
+	read -ra recipes <<<"$names"
+	for r in "${recipes[@]}"; do
+		grep -qxE 'pkgrel=[1-9][0-9]*' "$r/PKGBUILD" || die "$r/PKGBUILD has no whole number as its pkgrel"
+	done
+	for r in "${recipes[@]}"; do
+		rel=$(sed -n 's/^pkgrel=//p' "$r/PKGBUILD")
+		sed -i "s/^pkgrel=.*/pkgrel=$((rel + 1))/" "$r/PKGBUILD"
+		srcinfo "$r"
+		printf '%s %s-%s\n' "$r" "$(sed -n 's/^pkgver=//p' "$r/PKGBUILD")" "$((rel + 1))"
+	done
+	exit 0
+fi
 
 # of_upstream prints those of the recipes on its standard input whose url
 # names the upstream.

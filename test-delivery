@@ -189,8 +189,20 @@ reject ci/publish-release staged
 mv copy staged/SHA256SUMS
 jq -n --arg tag "$tag" '[{tag_name:$tag,assets:[]}]' >releases.json
 reject ci/publish-release staged
-echo '[]' >releases.json
 (cd staged && sha256sum -- *) | jq -Rn --arg tag "$tag" '[{tag_name:$tag,assets:[inputs|split("  ")|{name:.[1],digest:("sha256:"+.[0])}]}]' >expected.json
+# Another release may hold a package of the same name only with the same bytes.
+# Every release has a SHA256SUMS and the records, each with bytes of its own.
+# others FILE...: a release of another tag, with other bytes in each FILE.
+others() {
+    jq '[{tag_name:"other",assets:[.[0].assets[]|if .name|IN($ARGS.positional[]) then .digest="sha256:other" else . end]}]' \
+        expected.json --args "$@" >releases.json
+}
+for f in "${files[@]}"; do
+    others "$f"
+    reject ci/publish-release staged
+    grep -Fx "$f of other" test-output
+done
+others SHA256SUMS build.json delivery.json "${sign[@]/%/.sig}"
 ci/publish-release staged
 ci/publish-release staged
 test "$(cat writes)" = create

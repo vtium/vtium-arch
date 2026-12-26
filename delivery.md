@@ -8,6 +8,16 @@ The draft workflow checks signatures with the [public release key](ci/release.gp
 
 A download installs without the AUR, so it holds `vtium` and everything of this repository that `vtium` depends on: `vtium-console`, `vtium-terminfo`, `vtium-config`, `vtium-tools`, and `vtium-tools-vt`. [`ci/target`](ci/target) lists the recipes, and every check compares the whole list. `vtium-fonts` and `vtium-full` stay on the AUR.
 
+## A new set of packages
+
+Two builds of the same recipe differ in their bytes. A file name must stand for the same bytes in every release, so a package that is built again needs a new name. Whenever a release already holds a file name of the set, raise the `pkgrel` of every recipe in it with one command, and commit the result:
+
+```sh
+./bump-release rebuild
+```
+
+This is the case for a second set of the same release of vtium, for example with a new release of vtium-config. It is also the case for a new release of vtium while vtium-config or vtium-tools keeps its version. `ci/publish-release` refuses a package whose name another release holds with another digest.
+
 ## Build and test
 
 1. Review the recipe and CI changes on `main`. Start `candidate.yml` there. Check the build log for the signed tag and the release verification of each of the three programs, vtium, vtium-config, and vtium-tools. The builder checks the packages in containers. A separate job attests the six packages, `SHA256SUMS`, and `build.json`. The candidate is a temporary Actions artifact. Discard it if a step fails. Rerun the whole workflow for a new attempt.
@@ -31,7 +41,7 @@ ci/delivery approve "$OUTPUT/review" >"$OUTPUT/approval.json" &&
     git push origin "refs/tags/$tag"
 ```
 
-The tag identifies one target, architecture, release of vtium, and native revision, the `pkgrel` of the recipe `vtium`. Its SSH signature binds the approval to the recipe commit. The message includes the public detached signatures. When the candidate changes, for example with a new release of vtium-config, increase the `pkgrel` of `vtium` and repeat the review.
+The tag identifies one target, architecture, release of vtium, and native revision, the `pkgrel` of the recipe `vtium`. Its SSH signature binds the approval to the recipe commit. The message includes the public detached signatures. When the candidate changes, [raise every `pkgrel` of the set](#a-new-set-of-packages) and repeat the review.
 
 ## Stage and verify
 

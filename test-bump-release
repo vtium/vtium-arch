@@ -34,7 +34,8 @@ git_recipes=(vtium-git vtium-minspec-git vtium-minspec-gpu-git vtium-terminfo-gi
 git clone -q "$here" "$tmp/clone"
 cd "$tmp/clone"
 cp "$here/bump-release" bump-release
-git add bump-release
+cp "$here/ci/target" ci/target
+git add bump-release ci/target
 git commit -q --allow-empty -m "the bump-release under test"
 base=$(git rev-parse HEAD)
 start=$(sed -n 's/^_tag=//p' vtium-console/PKGBUILD)
@@ -372,6 +373,43 @@ err=$(./bump-release git-recipes 2>&1) && fail "a -git recipe with no pkgver() i
 	{ grep -qF "vtium-terminfo-git/PKGBUILD has no pkgver() function" <<<"$err" && [ "$(git status --porcelain)" = " M vtium-terminfo-git/PKGBUILD" ] &&
 		ok "a -git recipe with no pkgver() is refused and nothing changes" || fail "a -git recipe with no pkgver() is refused" "got: $err; $(git status --porcelain | tr '\n' ' ')"; }
 git checkout -q vtium-terminfo-git/PKGBUILD
+
+# bump-release rebuild gives each package of a signed download a new file
+# name. files prints the names that ci/target gives them now.
+files() (
+	# shellcheck source=/dev/null
+	source ci/target
+	printf '%s\n' "${files[@]}" | LC_ALL=C sort
+)
+git reset -q --hard "$base"
+files >"$tmp/files"
+# The recipes of a set can have different pkgrels.
+want=$(
+	# shellcheck source=/dev/null
+	source ci/target
+	for r in "${recipes[@]}"; do
+		echo "$r $(sed -n 's/^pkgver=//p' "$r/PKGBUILD")-$(($(sed -n 's/^pkgrel=//p' "$r/PKGBUILD") + 1))"
+	done
+)
+out=$(./bump-release rebuild)
+[ "$out" = "$want" ] && ok "rebuild prints each recipe one pkgrel higher" || fail "rebuild prints each recipe one pkgrel higher" "got: $out"
+same=$(files | LC_ALL=C comm -12 "$tmp/files" -)
+[ "$(wc -l <"$tmp/files")" = 6 ] && [ -z "$same" ] && ok "rebuild gives each package of a download a new file name" ||
+	fail "rebuild gives each package of a download a new file name" "unchanged: $same"
+changed=$(git status --porcelain | awk '{ print $2 }' | LC_ALL=C sort | tr '\n' ' ')
+want_changed=$(awk '{ print $1 "/.SRCINFO"; print $1 "/PKGBUILD" }' <<<"$want" | LC_ALL=C sort | tr '\n' ' ')
+[ "$changed" = "$want_changed" ] && [ "$(git diff --numstat | awk '{ print $1 " " $2 }' | sort -u)" = "1 1" ] &&
+	ok "rebuild changes one line in the two files of each recipe" || fail "rebuild changes one line in the two files of each recipe" "$(git diff --numstat)"
+for r in $(cut -d' ' -f1 <<<"$want"); do
+	[ "$(cd "$r" && makepkg --printsrcinfo)" = "$(cat "$r/.SRCINFO")" ] && ok "rebuild makes $r/.SRCINFO again" || fail "rebuild makes $r/.SRCINFO again" "it is not what makepkg --printsrcinfo prints"
+done
+# Recipes that ci/target refuses are no set, and nothing changes.
+git reset -q --hard "$base"
+sed -i 's/^\tpkgver = .*/\tpkgver = 9/' vtium/.SRCINFO
+git commit -q -am "a version that is not its tag's"
+err=$(./bump-release rebuild 2>&1) && fail "rebuild refuses recipes that do not belong together" "it passed" ||
+	{ grep -qF "ci/target refuses the recipes" <<<"$err" && [ -z "$(git status --porcelain)" ] &&
+		ok "rebuild refuses recipes that do not belong together, and nothing changes" || fail "rebuild refuses recipes that do not belong together" "got: $err"; }
 
 # vtium-config and vtium-tools each follow the releases of a repository of
 # their own. A stand-in gh records its arguments and answers with the status

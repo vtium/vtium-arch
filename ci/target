@@ -45,7 +45,8 @@
             { echo "target: $recipe is at version $v, and its tag $(tag_of "$recipe") gives $want" >&2; exit 1; }
     done
     # The metapackage vtium carries the version of the release. A new set of
-    # packages for the same release takes a new pkgrel of vtium.
+    # packages for the same release takes a new pkgrel of each recipe, which
+    # ./bump-release rebuild gives it.
     upstream=$(tag_of vtium)
     read -r _ version _ <<<"${packages[-1]}"
     for recipe in vtium-console vtium-terminfo; do

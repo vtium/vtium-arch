@@ -17,9 +17,22 @@ cd "$dir/assets"
 sha256sum -- * | jq -Rn '[inputs | split("  ") | {name:.[1], digest:("sha256:"+.[0])}] | sort_by(.name)' >../expected
 lookup() {
     gh api --paginate "repos/$repo/releases?per_page=100" |
-        jq -es --arg tag "$tag" 'select(length>0 and all(.[];type=="array")) | [.[][]|select(.tag_name==$tag)]' >../existing
+        jq -es 'select(length>0 and all(.[];type=="array")) | add' >../releases
+    jq --arg tag "$tag" 'map(select(.tag_name==$tag))' ../releases >../existing
 }
 lookup
+# One name of a package stands for the same bytes in every release, because
+# pacman and its cache tell packages apart by name and version. The checksums
+# and records have the same names in each release, and a signature goes with
+# its package.
+taken=$(printf '%s\n' "${files[@]}" | jq -Rnr --arg tag "$tag" --slurpfile expected ../expected --slurpfile releases ../releases '
+    [inputs] as $packages | $expected[0][] | select(.name | IN($packages[])) as $new |
+    $releases[0][] | select(.tag_name!=$tag) | .tag_name as $other | .assets[] |
+    select(.name==$new.name and .digest!=$new.digest) | "\(.name) of \($other)"')
+[[ -z $taken ]] || {
+    printf 'Another release holds other bytes under the same name:\n%s\nRun ./bump-release rebuild for new names, and build the candidate again. See delivery.md.\n' "$taken" >&2
+    exit 1
+}
 if jq -e 'length==0' ../existing >/dev/null; then
     flags=()
     if [[ $upstream == *-alpha.* ]]; then flags+=(--prerelease); fi
