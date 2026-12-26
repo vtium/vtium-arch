@@ -63,6 +63,12 @@ case "$*" in
         cp candidate/* "$2/" ;;
     'attestation verify '*)
         test ! -f untrusted
+        # An attestation counts only for this repository's candidate workflow,
+        # on main, at this commit and on a runner of GitHub's own.
+        [[ "${*:4}" == "--repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/candidate.yml --source-ref refs/heads/main --source-digest $GITHUB_SHA --deny-self-hosted-runners" ]] || {
+            echo "gh accepts another build: ${*:4}" >&2
+            exit 1
+        }
         echo "${3##*/}" >>"$FIXTURE/attested" ;;
     'api --paginate repos/'*'/releases?per_page=100')
         cat "$FIXTURE/releases.json" ;;
@@ -134,6 +140,11 @@ rm -f attested
 ci/delivery download 123 approved
 # Each file of the candidate counts only with an attestation of its own.
 cmp attested <(printf '%s\n' "${files[@]}" SHA256SUMS build.json)
+if [[ $os == arch ]]; then
+    # The record names the tag that each program is built from.
+    jq -r '.sources[] | "\(.program) \(.tag)"' approved/build.json |
+        cmp - <(printf '%s\n' "vtium $upstream" 'vtium-config v0.0.1' 'vtium-tools v0.0.2')
+fi
 cp result/passed saved
 echo stale >result/passed
 reject ci/delivery review 123 clone image old previous test-1

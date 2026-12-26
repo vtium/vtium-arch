@@ -238,6 +238,29 @@ git checkout -q vtium-config
 	ok "recipes that depend on each other stop the run" ||
 	fail "recipes that depend on each other stop the run" "exit $code, pushes $(pushes): $out"
 
+# A package that a recipe needs only to build it goes first as well. By name
+# alone, vtium-fonts goes before vtium-tools.
+aur same vtium-fonts=behind vtium-tools=behind
+sed -i "s/^makedepends=(/&'vtium-tools' /" vtium-fonts/PKGBUILD
+(cd vtium-fonts && makepkg --printsrcinfo >.SRCINFO)
+grep -qx '	makedepends = vtium-tools' vtium-fonts/.SRCINFO || fail "the case of a build dependency" "vtium-fonts does not name vtium-tools"
+git commit -q -am "vtium-fonts needs vtium-tools to build"
+run
+git reset -q --hard HEAD~1
+[ "$code" = 0 ] && names vtium-tools vtium-fonts && ok "a recipe goes after what it needs to build" ||
+	fail "a recipe goes after what it needs to build" "exit $code, pushes $(pushes): $out"
+
+# An AUR that does not answer is no AUR without the recipe. The recipe is not
+# taken for a new one, and what depends on it waits.
+aur same vtium-tools=behind vtium=behind vtium-git=behind
+rm -r "${tmp:?}/aur/vtium-tools.git"
+run
+[ "$code" != 0 ] && names vtium-git && has "::error::git ls-remote of the AUR repository vtium-tools failed" &&
+	has "::error::publish-aur holds vtium back, because it depends on vtium-tools (failed)" &&
+	! has "vtium-tools has no AUR repository yet" &&
+	ok "a recipe whose AUR repository cannot be read is not pushed, and neither is vtium" ||
+	fail "a recipe whose AUR repository cannot be read is not pushed, and neither is vtium" "exit $code, pushes $(pushes): $out"
+
 # Without --dry-run, a run that has something to push needs the key.
 aur same vtium=behind
 code=0
