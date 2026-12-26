@@ -144,6 +144,9 @@ jobs:
       - name: test-bump-release
         run: sudo -u builder ./test-bump-release
 
+      - name: test-open-bump
+        run: sudo -u builder ./test-open-bump
+
       - name: test-publish-aur
         run: sudo -u builder ./test-publish-aur
 
@@ -167,7 +170,7 @@ jobs:
           persist-credentials: false
       - name: Check binary approval and draft handling without credentials
         run: |
-          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release test-delivery
+          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release ci/open-bump test-open-bump test-delivery
           ./test-binaries
           ./test-prepare-download
           ./test-delivery
