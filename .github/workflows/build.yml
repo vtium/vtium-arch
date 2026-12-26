@@ -186,7 +186,7 @@ jobs:
 
   # On main, after the gate, ci/publish-aur compares every recipe that
   # ci/unpublished does not name with its AUR repository, and publishes each
-  # one the AUR is behind on or does not have yet, the consoles first. A
+  # one the AUR is behind on or does not have yet, dependencies first. A
   # later run therefore publishes what an earlier one missed. One run
   # publishes at a time, so two runs never push to one AUR repository at
   # once; GitHub may drop a waiting run, and the next run publishes what it
