@@ -91,7 +91,7 @@ kmscon and vtium can each keep VTs of their own on one machine. A VT's own link,
 
 ### Removing vtium
 
-`sudo pacman -Rs vtium` removes vtium and the packages it brought. Without `-s`, pacman removes the metapackage alone, and the console stays. A console that you installed by name stays too, until you remove it by name.
+`sudo pacman -Rs vtium` removes vtium and the packages it brought. Without `-s`, pacman removes the metapackage alone, and the console stays. A console that you installed by name stays too, until you remove it by name. pacman counts every package of a signed download as installed by name, so the download's `INSTALL.md` marks all but `vtium` as dependencies after the install.
 
 Before the console's files go, its removal script runs `vtium console disable --all`, which gives back the template link and the gettys that the claim took. It stops nothing, so a vtium that runs keeps its VT until it stops or the machine restarts. The removal message names each vtium that still runs. pacman removes a console package that another one replaces in the same way, so the new package then claims the free VTs again when it installs.
 

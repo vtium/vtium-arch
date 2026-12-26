@@ -43,4 +43,6 @@ test ! -e "$out"
 stage
 (cd "$out" && sha256sum --strict -c SHA256SUMS)
 for file in "${files[@]}"; do grep -qF "./$file" "$out/INSTALL.md"; done
+# Everything but vtium itself is installed as a dependency of vtium.
+grep -qx '    sudo pacman -D --asdeps vtium-terminfo vtium-tools vtium-tools-vt vtium-console vtium-config' "$out/INSTALL.md"
 reject 'fresh output'

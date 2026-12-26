@@ -29,6 +29,11 @@ export LC_ALL=C
 for list in "$result/new/SHA256SUMS" "$build/pkgs/SHA256SUMS"; do
     sort "$list" | cmp -s - "$stage/SHA256SUMS" || die 'package set differs from the guest or build manifest'
 done
+# pacman -U marks each file it installs as one that a person asked for. Only
+# vtium is, and pacman -Rs removes the others with it once they are marked as
+# dependencies.
+brought=()
+for name in "${names[@]}"; do [[ $name == vtium ]] || brought+=("$name"); done
 cat >"$stage/INSTALL.md" <<EOF
 # VTium for Arch Linux x86_64
 
@@ -39,10 +44,12 @@ The console can replace login prompts on free virtual terminals. Keep a separate
 
 \`\`\`sh
 sha256sum --check --strict SHA256SUMS &&
-    sudo pacman -U ${files[*]/#/./}
+    sudo pacman -U ${files[*]/#/./} &&
+    sudo pacman -D --asdeps ${brought[*]}
 \`\`\`
 
 The packages are \`vtium\` and everything that it depends on, apart from Arch's own packages, so the installation needs no AUR.
+The last command marks the packages that \`vtium\` brings as its dependencies, so \`sudo pacman -Rs vtium\` removes all of them later.
 
 This installs a single revision. It does not add an update source.
 EOF

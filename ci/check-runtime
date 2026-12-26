@@ -40,6 +40,8 @@ else
     sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf
     pacman -Syu --noconfirm
     pacman -U --noconfirm ./*.pkg.tar.zst 2>&1 | tee /tmp/install.log
+    # As INSTALL.md of a download does.
+    pacman -D --asdeps "${names[@]:1}"
 fi
 grep -F 'vtium claimed no VT' /tmp/install.log
 no_compiler
@@ -100,7 +102,13 @@ test -s /etc/pam.d/vtium
 for font in /usr/share/vtium/fonts/{CulletMono-Regular.ttf,CulletMono-Bold.ttf,ter-u16n.bdf.gz,unifont_all-*.hex}; do
     test -s "$font"
 done
-pacman -R --noconfirm "${names[@]}"
+# vtium takes everything that it brought along.
+[[ ${names[0]} == vtium ]]
+pacman -Rs --noconfirm vtium
+if pacman -Qq | grep '^vtium'; then
+    echo 'the packages above stay after pacman -Rs vtium' >&2
+    exit 1
+fi
 no_vt_links
 for path in /usr/bin/{vtium*,vt,vtcfg,vticlip} /usr/share/terminfo/{x/xterm-vtium,v/vtium} \
     /usr/lib/systemd/system/vtium*@.service /etc/pam.d/vtium /usr/share/vtium/fonts/*; do
