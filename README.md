@@ -89,7 +89,7 @@ The `systemctl start` line starts vtium on VT 3 now, and stops the getty there. 
 
 ### Sharing VTs with kmscon
 
-kmscon and vtium can each keep VTs of their own on one machine. A VT's own link, `/etc/systemd/system/autovt@ttyN.service`, wins over the template link. `vtium console enable --direct N` refuses a VT that kmscon holds, so to give that VT to vtium, disable `kmsconvt@ttyN` there first. To give kmscon back a VT that vtium holds, run `sudo vtium console disable N` and then link the VT to kmscon. To move from kmscon to vtium on every VT, take the template link back from kmscon, then run `sudo vtium console enable --direct --all`. vtium's install guide gives each step, in [Sharing VTs with kmscon](https://github.com/vtium/vtium/blob/main/docs/install.md#sharing-vts-with-kmscon) and [Moving from another DRM/KMS VT](https://github.com/vtium/vtium/blob/main/docs/install.md#moving-from-another-drmkms-vt).
+kmscon and vtium can each keep VTs of their own on one machine. A VT's own link, `/etc/systemd/system/autovt@ttyN.service`, wins over the template link. `vtium console enable --direct N` refuses a VT that kmscon holds, so to give that VT to vtium, disable `kmsconvt@ttyN` there first. To give kmscon back a VT that vtium holds, run `sudo vtium console disable N` and then link the VT to kmscon. To move from kmscon to vtium on every VT, take the template link back from kmscon, then run `sudo vtium console enable --direct --all`. vtium's install guide gives each step, in [Sharing VTs with kmscon](https://github.com/vtium/vtium/blob/main/docs/install.md#sharing-vts-with-kmscon) and [Moving from another DRM/KMS VT](https://github.com/vtium/vtium/blob/main/docs/install.md#moving-from-another-kmsdrm-vt).
 
 ### Removing vtium
 
@@ -181,7 +181,7 @@ With that repository available, an administrator can run `pacman -Syu vtium/vtiu
 
 ### Boot the native packages and prepare a download
 
-Use the build directory from `ci/build-binaries` and an older set of packages. This example upgrades 0.1.0-alpha.18 to the candidate version in `vtium/.SRCINFO`. That release has two packages, `vtium` and `vtium-terminfo`. Download both with their `SHA256SUMS` from the [release of this repository](https://github.com/vtium/vtium-arch/releases/tag/arch-x86_64-v0.1.0-alpha.18-2) into a folder `pkgs`, and set `OLD_BUILD` to the folder that holds `pkgs`. A later set of six packages works in the same way. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
+Use the build directory from `ci/build-binaries` and an older set of packages. This example upgrades 0.1.0-alpha.18 to the candidate version in `vtium/.SRCINFO`. That release has two packages, `vtium` and `vtium-terminfo`. Download both with their `SHA256SUMS` from the [release of this repository](https://github.com/vtium/vtium-arch/releases/tag/arch-x86_64-v0.1.0-alpha.18-2) into a folder `pkgs`, and set `OLD_BUILD` to the folder that holds `pkgs`. A later set of six packages works in the same way. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/2d77f3ac13151ff1d0f1ae3fce39e7bc1000d3f4/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. The guest uses the tier 3 Arch image from `make tier3-image`. Set `IMAGE` to the prepared base qcow2. The two lines of `ci/native/image.sha256` pin the prepared overlay and its pristine backing file respectively. An independently provisioned overlay can have a different digest. Review the new base and record its approved pin in the recipe before using it.
 
@@ -190,8 +190,6 @@ out=$(mktemp -d)
 ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.18-2 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
     ci/prepare-download "$NEW_BUILD" "$out/guests" "$out/download"
 ```
-
-The guests cannot run on the six packages yet, because the driver at the present pin accepts only builds of two: the pin in `ci/test-native` still has to move to a driver that takes the packages from `SHA256SUMS`.
 
 The two disposable guests use pacman without a network. They test a clean installation, upgrade under a running shell, saved look and font, UK keyboard, removal, and login after reboot. A failed boot leaves logs in the output directory. Repeat with a fresh directory. The existing container test checks signatures separately.
 
