@@ -106,8 +106,9 @@ build() {
 # _vt_package decides whether it stays.
 package_vtium-tools() {
   depends=('glibc' 'libgcc')
-  # vtium owned the clipboard names until 0.1.0-alpha.19. The other console
-  # packages provide vtium at their own version, so this covers them too.
+  # Before 0.1.0-alpha.19 the package vtium held the clipboard names. The
+  # other console packages of that time provide vtium at their own version,
+  # so this covers them too.
   conflicts=('vtium<0.1.0alpha.19' "${_vt_conflicts[@]}")
   optdepends=("${_vt_optdepends[@]}")
   _make install DESTDIR="$pkgdir"

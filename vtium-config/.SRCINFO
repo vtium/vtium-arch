@@ -23,9 +23,10 @@ pkgbase = vtium-config
 	makedepends = python
 	depends = glibc
 	depends = libgcc
-	depends = vtium>=0.1.0alpha.19
+	depends = vtium-console>=0.1.0alpha.19
 	optdepends = libglvnd: libEGL.so.1, which draws the previews of effects
 	optdepends = mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards
+	conflicts = vtium<0.1.0alpha.19
 	options = !debug
 	source = vtium-config::git+https://github.com/vtium/vtium-config.git#tag=v0
 	source = https://github.com/vtium/vtium-config/releases/download/v0/vtium-config-0-vendor.tar.zst

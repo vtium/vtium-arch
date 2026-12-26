@@ -14,8 +14,8 @@
 #     VTIUM_GIT_URL and VTIUM_GIT_BRANCH unset;
 #   - no checksum is a placeholder, and only a git source has SKIP in place
 #     of a checksum, since makepkg checks nothing that it downloads for SKIP;
-#   - vtium and vtium-config build with the same defaults for hwaccel and
-#     display-buffers, since vtium-config shows the console's defaults;
+#   - vtium-console and vtium-config build with the same defaults for hwaccel
+#     and display-buffers, since vtium-config shows the console's defaults;
 #   - each git source pinned to a tag names a tag its repository has, so a
 #     release package waits for its tag, and the tag carries an SSH
 #     signature that git verifies against DIR/allowed_signers alone, as the
@@ -25,10 +25,10 @@
 #   - no git source carries ?signed, which asks makepkg for a PGP check
 #     that an SSH-signed tag fails;
 #   - the steps a release recipe and its -git twin share, such as
-#     vtium/PKGBUILD and vtium-git/PKGBUILD, everything from the line
-#     "# Everything below is the same", are the same in both, and every
-#     other committed file, such as LICENSE and a frit, is in both and the
-#     same in both;
+#     vtium-console/PKGBUILD and vtium-git/PKGBUILD, everything from
+#     the line "# Everything below is the same", are the same in both, and
+#     every other committed file, such as LICENSE and a frit, is in both and
+#     the same in both;
 #   - every commit the AUR receives holds PKGBUILD and .SRCINFO, and passes
 #     the AUR's rules for a commit's tree: no subdirectory but keys/ and
 #     LICENSES/, nothing in keys/ but pgp/, and nothing in keys/pgp/ but
@@ -105,20 +105,24 @@ unchecked=$(awk -F' = ' '
 # vtium-config shows the defaults of hwaccel and display-buffers that the
 # console is built with, and each of the two recipes names them.
 case $dir in
-vtium | vtium-config)
-	console="$(sed -n 's/^_hwaccel=//p' vtium/PKGBUILD) $(sed -n 's/^[^#]* DISPLAY_BUFFERS=\([^ ]*\).*/\1/p' vtium/PKGBUILD)"
+vtium-console | vtium-config)
+	console="$(sed -n 's/^_hwaccel=//p' vtium-console/PKGBUILD) $(sed -n 's/^[^#]* DISPLAY_BUFFERS=\([^ ]*\).*/\1/p' vtium-console/PKGBUILD)"
 	tool=$(sed -n 's/^[^#]* VTIUM_HWACCEL=\([^ ]*\) VTIUM_DISPLAY_BUFFERS=\([^ ]*\).*/\1 \2/p' vtium-config/PKGBUILD)
-	[[ $console =~ ^[^\ ]+\ [^\ ]+$ ]] || die "vtium/PKGBUILD does not name its defaults as _hwaccel and DISPLAY_BUFFERS"
+	[[ $console =~ ^[^\ ]+\ [^\ ]+$ ]] || die "vtium-console/PKGBUILD does not name its defaults as _hwaccel and DISPLAY_BUFFERS"
 	[ "$tool" = "$console" ] ||
-		die "vtium/PKGBUILD builds with the defaults '$console' for hwaccel and display-buffers, and vtium-config/PKGBUILD shows '${tool:-none}'; make them the same in both"
+		die "vtium-console/PKGBUILD builds with the defaults '$console' for hwaccel and display-buffers, and vtium-config/PKGBUILD shows '${tool:-none}'; make them the same in both"
 	;;
 esac
 
-# A release recipe and its -git twin, such as vtium and vtium-git, share
-# their steps, and those must not drift apart. A recipe whose twin is not in
-# this repository has nothing to compare.
+# A release recipe and its -git twin, such as vtium-console and
+# vtium-git, share their steps, and those must not drift apart. A
+# recipe whose twin is not in this repository has nothing to compare, and the
+# metapackage vtium has no twin.
 shared() { sed -n '/^# Everything below is the same/,$p' "$1"; }
 case $dir in
+vtium) other='' ;;
+vtium-console) other=vtium-git ;;
+vtium-git) other=vtium-console ;;
 *-git) other=${dir%-git} ;;
 *) other=$dir-git ;;
 esac

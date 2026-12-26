@@ -1,33 +1,21 @@
 # Maintainer: Aaron Bockelie <aaronsb@gmail.com>
 #
-# Everything that belongs to vtium, in one package to install: a metapackage
-# that depends on the console, vtium, on vtium-fonts, the rest of vtium's
-# catalog of font sets and the fonts they draw with, on vtium-config, the
-# configuration tool, and on vtium-tools with its short name vt, which
-# vtium-tools-vt holds. vtium depends on vtium-terminfo, so the terminfo
-# entry comes with it. The package builds nothing and installs no file of
-# its own, so it has no source, checks no tag's signature and needs no
-# allowed_signers. kbd and kmscon-terminfo stay optional dependencies of
-# vtium, which names them, and vtium-full does not depend on them.
+# vtium with every font set of its catalog: a metapackage that depends on
+# vtium, which brings the console, the configuration tool and the tools, and
+# on vtium-fonts, the rest of the catalog and the fonts it draws with. The
+# package builds nothing and installs no file of its own, so it has no
+# source, checks no tag's signature and needs no allowed_signers. kbd and
+# kmscon-terminfo stay optional dependencies of vtium-console, which names
+# them.
 #
 # The recipe is a release recipe: it sets _tag, so bump-release moves its
 # _tag, pkgver and pkgrel with those of vtium, vtium-fonts and the others,
-# and its version is the release's. The dependencies on vtium and
-# vtium-fonts ask for at least that version, through ${pkgver}, which
-# makepkg --printsrcinfo writes out as the version in .SRCINFO. So an
-# upgrade of vtium-full brings vtium and vtium-fonts up to its release, and
-# AUR helpers that read .SRCINFO resolve vtium-full to the vtium and
-# vtium-fonts of the same release. The dependencies ask for at least the
-# version rather than exactly it, so that nothing holds vtium back: a newer
-# vtium-git, or a vtium that the AUR moves before vtium-full, still meets
-# them, and pacman never refuses to upgrade vtium for vtium-full's sake.
-# vtium-git and the minspec consoles provide vtium at their own version and
-# conflict with vtium, so each of them meets the dependency on vtium too. On
-# a machine with none of them, pacman and AUR helpers install the package
-# named vtium.
-#
-# vtium-config and vtium-tools release at times of their own, with versions
-# of their own, so vtium-full names no version for them.
+# and its version is the release's. The dependencies ask for at least that
+# version, through ${pkgver}, which makepkg --printsrcinfo writes out as the
+# version in .SRCINFO. So an upgrade of vtium-full brings vtium and
+# vtium-fonts up to its release. They ask for at least the version rather
+# than exactly it, so that nothing holds vtium back: pacman never refuses to
+# upgrade vtium for vtium-full's sake.
 #
 # pkgver is the tag without its v and without the hyphen before a
 # pre-release: v0.1.0-alpha.1 is 0.1.0alpha.1, which pacman sorts before
@@ -42,8 +30,7 @@ arch=('any')
 url='https://github.com/vtium/vtium'
 # The recipe is MIT, as the other recipes are; the package holds no file.
 license=('MIT')
-depends=("vtium>=${pkgver}" "vtium-fonts>=${pkgver}" 'vtium-config'
-         'vtium-tools' 'vtium-tools-vt')
+depends=("vtium>=${pkgver}" "vtium-fonts>=${pkgver}")
 
 package() {
   :

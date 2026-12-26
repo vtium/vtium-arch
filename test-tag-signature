@@ -10,8 +10,8 @@
 # is committed. It then checks that every release recipe that builds from
 # the tag defines the same _check_signature and carries the same allowed
 # signers, and that each recipe's prepare() runs _check_signature first. A
-# release recipe that builds nothing from the tag, the metapackage
-# vtium-full, has no source at all, and so no tag to check. vtium-config and
+# release recipe that builds nothing from the tag, such as the metapackage
+# vtium, has no git source, and so no tag to check. vtium-config and
 # vtium-tools build from repositories of their own, so each one's
 # _check_signature reads the clone of its own name.
 #
@@ -108,9 +108,9 @@ expect 'is not permitted for use in signature namespace "git"' "prepare() refuse
 
 # Every release recipe, one whose PKGBUILD sets _tag, defines the same
 # _check_signature as vtium-terminfo, carries the same allowed signers, and
-# runs _check_signature first in prepare(), unless its .SRCINFO lists no
-# source at all, as the metapackage vtium-full's does: such a recipe
-# fetches nothing, so it has no tag to check. Every -git twin runs it first
+# runs _check_signature first in prepare(), unless it fetches nothing, as
+# the metapackages do: their .SRCINFO lists no source but their own LICENSE,
+# if any, so they have no tag to check. Every -git twin runs it first
 # too, from the steps it shares with its release recipe, and defines it to
 # check nothing.
 fn() {
@@ -124,10 +124,11 @@ first() { fn "$1" prepare | sed -n '3{s/^[[:space:]]*//;s/;$//;p}'; }
 want=$(fn vtium-terminfo _check_signature || true)
 [ -n "$want" ] && ok "vtium-terminfo defines _check_signature" || fail "vtium-terminfo defines _check_signature" "it does not"
 for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
-	if ! grep -q '^[[:space:]]*source = ' "$here/$r/.SRCINFO"; then
-		! grep -qE '^[[:space:]]*source(_[a-z0-9_]+)? = ' "$here/$r/.SRCINFO" && [ ! -e "$here/$r/allowed_signers" ] &&
+	if ! grep -q '^[[:space:]]*source = .*git+' "$here/$r/.SRCINFO"; then
+		others=$(grep -E '^[[:space:]]*source(_[a-z0-9_]+)? = ' "$here/$r/.SRCINFO" | grep -vx '[[:space:]]*source = LICENSE' || true)
+		[ -z "$others" ] && [ ! -e "$here/$r/allowed_signers" ] &&
 			ok "$r fetches nothing, so it has no tag to check" ||
-			fail "$r fetches nothing, so it has no tag to check" "it lists an architecture's source or carries allowed_signers"
+			fail "$r fetches nothing, so it has no tag to check" "it lists a source but LICENSE or carries allowed_signers"
 		continue
 	fi
 	# The clone that the recipe's git source names, vtium or the recipe's own.
@@ -138,11 +139,14 @@ for r in $(cd "$here" && grep -l '^_tag=' -- */PKGBUILD | xargs -n1 dirname); do
 		ok "$r carries the same allowed signers" || fail "$r carries the same allowed signers" "they differ from vtium-terminfo's"
 	[ "$(first "$r")" = _check_signature ] && ok "$r's prepare() runs _check_signature first" ||
 		fail "$r's prepare() runs _check_signature first" "its first command is '$(first "$r")'"
-	if [ -f "$here/$r-git/PKGBUILD" ] && [ "$r" != vtium-terminfo ]; then
-		[ "$(first "$r-git")" = _check_signature ] && ok "$r-git's prepare() runs _check_signature first" ||
-			fail "$r-git's prepare() runs _check_signature first" "its first command is '$(first "$r-git")'"
-		[ "$(fn "$r-git" _check_signature | tr -d '[:space:]')" = "_check_signature(){:}" ] &&
-			ok "$r-git's _check_signature checks nothing" || fail "$r-git's _check_signature checks nothing" "$(fn "$r-git" _check_signature)"
+	# vtium-git is the console from main, the twin of vtium-console.
+	twin=$r-git
+	[ "$r" != vtium-console ] || twin=vtium-git
+	if [ -f "$here/$twin/PKGBUILD" ] && [ "$r" != vtium-terminfo ]; then
+		[ "$(first "$twin")" = _check_signature ] && ok "$twin's prepare() runs _check_signature first" ||
+			fail "$twin's prepare() runs _check_signature first" "its first command is '$(first "$twin")'"
+		[ "$(fn "$twin" _check_signature | tr -d '[:space:]')" = "_check_signature(){:}" ] &&
+			ok "$twin's _check_signature checks nothing" || fail "$twin's _check_signature checks nothing" "$(fn "$twin" _check_signature)"
 	fi
 done
 if [ "$fails" = 0 ]; then

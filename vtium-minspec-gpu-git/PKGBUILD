@@ -3,10 +3,11 @@
 # vtium's smallest console with the GPU path, built from the tip of a git
 # branch, GitHub's main by default: the minspec build with the feature gpu
 # alone, and hwaccel off (ADR-1500 D8). It differs from vtium-minspec-gpu
-# only in its source and its version. vtium-minspec-gpu-git provides vtium
-# and conflicts with it, so a machine holds one console package at a time,
-# and a package that depends on vtium is met by this one too. vtium's
-# terminfo entry comes from the vtium-terminfo-git package. The GPU path
+# only in its source and its version. vtium-minspec-gpu-git provides
+# vtium-console and conflicts with it, so a machine holds one console
+# package at a time, and a package that depends on vtium-console, as vtium
+# does, is met by this one too. vtium's terminfo entry comes from the
+# vtium-terminfo-git package. The GPU path
 # loads libEGL.so.1 and libgbm.so.1 when it makes a GL context and links
 # neither, so their packages are optional.
 #
@@ -47,8 +48,10 @@ optdepends=('libglvnd: libEGL.so.1, which the GPU path loads when hwaccel is on'
             'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon'
             'vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays'
             'vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script')
-provides=("vtium=$pkgver")
-conflicts=('vtium')
+# Before 0.1.0-alpha.19 the package vtium was the console itself, so the two
+# do not mix.
+provides=("vtium-console=$pkgver")
+conflicts=('vtium-console' 'vtium<0.1.0alpha.19')
 # The font sets and layers that make install stages for every console
 # package, which keep a user's edits across an upgrade (ADR-1500 D8).
 backup=('etc/vtium/fonts/console/cullet-mono.vtfrit'

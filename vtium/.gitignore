@@ -1,6 +1,4 @@
-# What makepkg leaves here: the git clone of vtium, the build and package
-# trees, and the packages.
-/vtium/
+# What makepkg leaves here: the build and package trees, and the package.
 /src/
 /pkg/
 /*.pkg.tar*

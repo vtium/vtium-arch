@@ -7,8 +7,5 @@ pkgbase = vtium-full
 	license = MIT
 	depends = vtium>=0.1.0alpha.18
 	depends = vtium-fonts>=0.1.0alpha.18
-	depends = vtium-config
-	depends = vtium-tools
-	depends = vtium-tools-vt
 
 pkgname = vtium-full

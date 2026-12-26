@@ -7,9 +7,10 @@
 # allowed_signers, and prepare() checks the tag's signature against
 # that file before it builds.
 #
-# vtium-minspec provides vtium and conflicts with it, so a machine holds one
-# console package at a time, and a package that depends on vtium is met by
-# this one too. vtium's terminfo entry comes from the vtium-terminfo package.
+# vtium-minspec provides vtium-console and conflicts with it, so a machine
+# holds one console package at a time, and a package that depends on
+# vtium-console, as vtium does, is met by this one too. vtium's terminfo
+# entry comes from the vtium-terminfo package.
 #
 # pkgver is the tag without its v and without the hyphen before a
 # pre-release: v0.1.0-alpha.1 is 0.1.0alpha.1, which pacman sorts before
@@ -43,8 +44,10 @@ optdepends=("vtium-fonts: the rest of vtium's catalog of font sets, and the font
             'kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon'
             'vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays'
             'vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script')
-provides=("vtium=$pkgver")
-conflicts=('vtium')
+# Before 0.1.0-alpha.19 the package vtium was the console itself, so the two
+# do not mix.
+provides=("vtium-console=$pkgver")
+conflicts=('vtium-console' 'vtium<0.1.0alpha.19')
 # The frits that make install stages by default for this tag, which keep a
 # user's edits across an upgrade (ADR-1500 D8).
 backup=('etc/vtium/fonts/console/cullet-mono.vtfrit'

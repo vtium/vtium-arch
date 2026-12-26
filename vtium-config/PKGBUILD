@@ -29,11 +29,13 @@ url='https://github.com/vtium/vtium-config'
 # with the CC BY 2.0 FR of the sample sentences from Tatoeba.
 license=('MIT' 'OFL-1.1' 'Unicode-3.0' 'MIT-open-group' 'BSD-3-Clause' 'BSD-2-Clause' 'ISC' 'bzip2-1.0.6'
          'Apache-2.0' 'Zlib' 'LicenseRef-CC-BY-2.0-FR')
-# vtium-config starts vtium's font helper, /usr/bin/vtium-font-helper, and
-# checks a configuration with vtium itself. From 0.1.0-alpha.19 on, the
-# vtium package leaves these files to this one. The other console packages
-# provide vtium at their own version, so each of them meets the dependency.
-depends=('glibc' 'libgcc' 'vtium>=0.1.0alpha.19')
+# vtium-config starts the console's font helper, /usr/bin/vtium-font-helper,
+# and checks a configuration with the console itself. The other console
+# packages provide vtium-console at their own version, so each of them meets
+# the dependency. It never depends on the metapackage vtium, which depends on
+# this package. Before 0.1.0-alpha.19 the package vtium held vtium-config.
+depends=('glibc' 'libgcc' 'vtium-console>=0.1.0alpha.19')
+conflicts=('vtium<0.1.0alpha.19')
 optdepends=('libglvnd: libEGL.so.1, which draws the previews of effects'
             'mesa: libgbm.so.1, which the previews of effects load, and the EGL driver for most cards')
 # vtium's crates name libudev and libxkbcommon to the linker. The finished
@@ -77,8 +79,8 @@ prepare() {
 # _make TARGET... runs vtium-config's Makefile, which decides what the
 # package installs and where. VTIUM_HWACCEL and VTIUM_DISPLAY_BUFFERS are the
 # defaults that vtium-config shows for hwaccel and display-buffers.
-# vtium/PKGBUILD builds the console with the same two, so change them
-# together. The network is off, so a crate that the vendor archive lacks
+# vtium-console/PKGBUILD builds the console with the same two, so change
+# them together. The network is off, so a crate that the vendor archive lacks
 # stops the build.
 #
 # NOTICES_TOOL names the tool that writes the copyright notices of the
