@@ -34,7 +34,7 @@ failed=()
 for scenario in "${scenarios[@]}"; do
     log=$build/checks/$scenario.log
     if docker run --rm --network none --cpus "$jobs" -v "$build/pkgs:/pkgs:ro" -v "$older:/older:ro" -v "$old:/old:ro" \
-        -v "$PWD/ci/suite-runtime:/suite-runtime:ro" "$image" bash /suite-runtime "$scenario" >"$log" 2>&1; then
+        -v "$PWD/ci/suite-runtime:/suite-runtime:ro" -v "$PWD/ci/native/packages:/native-packages:ro" "$image" bash /suite-runtime "$scenario" >"$log" 2>&1; then
         echo "ok   $scenario"
     else
         echo "FAIL $scenario, $log ends with:"

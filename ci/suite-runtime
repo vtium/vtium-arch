@@ -252,5 +252,43 @@ scenario_reinstall() {
         /etc/vtium/fonts/console/terminus.vtfrit.pacsave /etc/vtium/vtium.conf
 }
 
+# A signed download over the two packages that 0.1.0-alpha.18 has. The guests
+# of ci/test-native use the same functions, and INSTALL.md has the same command
+# to mark what vtium brings.
+scenario_download() {
+    paths >/tmp/before
+    # shellcheck source=ci/native/packages
+    source /native-packages
+    local older new name
+    mkdir /tmp/older /tmp/newer
+    cp /old/vtium{,-terminfo}-[0-9]*.pkg.tar.zst /tmp/older/
+    for name in $all; do cp "/pkgs/$name-$(version "$name")"-*.pkg.tar.zst /tmp/newer/; done
+    older=$(pacman -Qp /tmp/older/vtium-[0-9]*)
+    older=${older#* }
+    new=$(version vtium)
+    cd /tmp/older
+    install_pair old "$new" "$older"
+    expect_pair "$older"
+    settings
+    cd /tmp/newer
+    install_pair live "$new" "$older"
+    expect_pair "$new"
+    is 'the download brings everything' "$all" "$(ours)"
+    kept terminus.vtfrit
+    answers
+    # shellcheck disable=SC2086 # one package a word
+    pacman -D --asdeps ${all#vtium }
+    pacman -Rs --noconfirm vtium
+    is 'nothing of ours stays installed' '' "$(ours)"
+    # The font sets moved to another package, so pacman put its own copy of the
+    # edited one beside it.
+    left /etc/vtium /etc/vtium/batch.conf /etc/vtium/fonts /etc/vtium/fonts/console \
+        /etc/vtium/fonts/console/terminus.vtfrit.pac{new,save} /etc/vtium/vtium.conf
+    # The guest removes the packages by name.
+    install_pair install "$new" "$older"
+    remove_pair
+    is 'the guest removes every package' '' "$(ours)"
+}
+
 "scenario_${1//-/_}"
 echo "$1 passed"

@@ -177,17 +177,17 @@ With that repository available, an administrator can run `pacman -Syu vtium/vtiu
 
 ### Boot the native packages and prepare a download
 
-Use the two build directories from `ci/build-binaries`. Keep the older packages and their original checksums. This example upgrades 0.1.0-alpha.19 to the candidate version in `vtium/.SRCINFO`. Take an older set from 0.1.0-alpha.19 or later, because the guests expect the same six packages in both. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
+Use the build directory from `ci/build-binaries` and an older set of packages. This example upgrades 0.1.0-alpha.18 to the candidate version in `vtium/.SRCINFO`. That release has two packages, `vtium` and `vtium-terminfo`. Download both with their `SHA256SUMS` from the [release of this repository](https://github.com/vtium/vtium-arch/releases/tag/arch-x86_64-v0.1.0-alpha.18-2) into a folder `pkgs`, and set `OLD_BUILD` to the folder that holds `pkgs`. A later set of six packages works in the same way. Set `VTIUM` to a local clone of vtium/vtium containing the [pinned driver](https://github.com/vtium/vtium/tree/ad59f958fe22c82c3e87e56376a211a74ea49aed/tools/tier3/native). The script extracts that commit without changing the checkout. The pin is independent of the packaged source and its vendored dependencies.
 
 Use Linux x86_64 with KVM, rustc, Python 3.11 or newer, QEMU, and xorriso. The guest uses the tier 3 Arch image from `make tier3-image`. Set `IMAGE` to the prepared base qcow2. The two lines of `ci/native/image.sha256` pin the prepared overlay and its pristine backing file respectively. An independently provisioned overlay can have a different digest. Review the new base and record its approved pin in the recipe before using it.
 
 ```sh
 out=$(mktemp -d)
-ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.19-1 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
+ci/test-native "$VTIUM" "$IMAGE" 0.1.0alpha.18-2 "$OLD_BUILD" "$NEW_BUILD" "$out/guests" &&
     ci/prepare-download "$NEW_BUILD" "$out/guests" "$out/download"
 ```
 
-The driver at the present pin accepts a build of two packages, `vtium` and `vtium-terminfo`, and refuses the six of this repository. The guests can run once a driver in vtium's repository reads the packages from `SHA256SUMS` and the pin in `ci/test-native` names it.
+The guests cannot run on the six packages yet, because the driver at the present pin accepts only builds of two: the pin in `ci/test-native` still has to move to a driver that takes the packages from `SHA256SUMS`.
 
 The two disposable guests use pacman without a network. They test a clean installation, upgrade under a running shell, saved look and font, UK keyboard, removal, and login after reboot. A failed boot leaves logs in the output directory. Repeat with a fresh directory. The existing container test checks signatures separately.
 
@@ -209,7 +209,7 @@ ci/check-suite /tmp/vtium-suite-91 /tmp/vtium-suite-90 /tmp/published
 
 `ci/build-suite` makes the release files as each repository's release workflow does, signs a tag with a scratch key, and lets `./bump-release` write the tag and the checksums into a copy of the committed recipes. Each recipe then builds with no network, in a container that holds only the packages it names, and `namcap` checks the packages. `ci/check-notices` then checks that each package with a compiled program carries `crate-notices.txt`, the copyright notices of the crates that its programs link. Name recipes after the directory to build only those. The trial version is the present release's with `.90` after it, which `vercmp` sorts after that release and before the next. `TRIAL=91` makes a later trial, to rehearse an upgrade.
 
-`ci/check-suite` runs each scenario of [`ci/suite-runtime`](ci/suite-runtime) in a clean container. They install `vtium`, `vtium-full` and the console alone, and put `vtium` on `vtium-git` and on the minspec consoles. One has another package own `/usr/bin/vt`, and one upgrades from the earlier trial with changed settings. The last one follows the steps above from a version before 0.1.0-alpha.19. The second folder is the build of the earlier trial, and the third holds the `vtium` and `vtium-terminfo` of 0.1.0-alpha.18 from the [releases of this repository](https://github.com/vtium/vtium-arch/releases).
+`ci/check-suite` runs each scenario of [`ci/suite-runtime`](ci/suite-runtime) in a clean container. They install `vtium`, `vtium-full` and the console alone, and put `vtium` on `vtium-git` and on the minspec consoles. One has another package own `/usr/bin/vt`, and one upgrades from the earlier trial with changed settings. Another follows the steps above from a version before 0.1.0-alpha.19. The last one installs a signed download over that version as the guests do, and removes it as its `INSTALL.md` says. The second folder is the build of the earlier trial, and the third holds the `vtium` and `vtium-terminfo` of 0.1.0-alpha.18 from the [releases of this repository](https://github.com/vtium/vtium-arch/releases).
 
 ## Publishing and testing by hand
 
