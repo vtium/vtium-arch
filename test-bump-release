@@ -125,8 +125,19 @@ api "$tmp/same.json" "$start:pre" v0.1.0-alpha.1:pre
 unchanged "the release the recipes build changes nothing" "$(run "$tmp/same.json")"
 api "$tmp/older.json" v0.1.0-alpha.1:pre v0.0.9
 unchanged "an older release changes nothing" "$(run "$tmp/older.json")"
+# A program with no release yet, as vtium-config and vtium-tools are before
+# their first one, changes nothing. The run passes, and a notice says so.
 api "$tmp/empty.json"
-unchanged "no release at all changes nothing" "$(run "$tmp/empty.json")"
+for p in '' vtium-config vtium-tools; do
+	git reset -q --hard "$base"
+	if ! out=$(VTIUM_RELEASES_JSON=$tmp/empty.json ./bump-release $p 2>"$tmp/err"); then
+		fail "no release of ${p:-vtium} passes" "it failed: $(cat "$tmp/err")"
+	else
+		unchanged "no release of ${p:-vtium} passes and changes nothing" "$out"
+	fi
+	grep -qF "::notice::vtium/${p:-vtium} has no release yet" "$tmp/err" && ok "a notice says that ${p:-vtium} has no release" ||
+		fail "a notice says that ${p:-vtium} has no release" "stderr: $(cat "$tmp/err")"
+done
 
 # A draft is passed over, however new.
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
@@ -230,8 +241,10 @@ grep -qF '::warning::bump-release passes over the release v0.2.0-RC.1' <<<"$err"
 # changes nothing, rather than read as no newer release.
 printf '<html>API rate limit exceeded</html>\n' >"$tmp/html.json"
 printf '{"message":"API rate limit exceeded"}\n' >"$tmp/object.json"
+printf '[{"message":"Server Error"}]\n' >"$tmp/no-tag.json"
+printf '[null]\n' >"$tmp/null.json"
 : >"$tmp/blank.json"
-for answer in html object blank; do
+for answer in html object no-tag null blank; do
 	if err=$(run "$tmp/$answer.json" 2>&1); then
 		fail "an API answer that is not a list ($answer) fails" "it passed and printed: $err"
 	elif ! grep -qE "GitHub's API (answered with something other than a list|gave an empty answer)" <<<"$err"; then
@@ -249,7 +262,7 @@ git reset -q --hard "$base"
 sed -i 's/^include_prereleases=yes$/include_prereleases=no/' bump-release
 grep -qx 'include_prereleases=no' bump-release || fail "the setting include_prereleases" "bump-release has no line include_prereleases=yes"
 git commit -q -am "releases only"
-out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release)
+out=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>/dev/null)
 [ -z "$out" ] && [ -z "$(git status --porcelain)" ] && ok "with include_prereleases=no, a pre-release changes nothing" ||
 	fail "with include_prereleases=no, a pre-release changes nothing" "it printed '$out'"
 out=$(VTIUM_RELEASES_JSON=$tmp/final.json ./bump-release)
