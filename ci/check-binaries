@@ -1,43 +1,44 @@
 #!/bin/bash
-# Check the release package pair with pacman in a clean Arch base container.
+# Check the packages of a release with pacman in a clean Arch base container.
 set -euo pipefail
 die() { echo "check-binaries: $*" >&2; exit 1; }
 
-signed=false
+# --trial accepts programs that print another version than their packages have.
+# Only the command line can say so, and ci/build-candidate, which makes the
+# packages of a release, never does.
+trial=false signed=false
+if [[ ${1-} == --trial ]]; then
+    trial=true
+    shift
+fi
 if [[ $# == 2 && $1 == --signed ]]; then
     signed=true
     build=$(realpath -- "$2")
     dir=$build/pkgs
-elif [[ $# == 1 ]]; then
+elif [[ $# == 1 && $1 != --* ]]; then
     dir=$(realpath -- "$1")
 else
-    die 'usage: ci/check-binaries PACKAGE_DIR | ci/check-binaries --signed BUILD_DIR'
+    die 'usage: ci/check-binaries [--trial] PACKAGE_DIR | ci/check-binaries [--trial] --signed BUILD_DIR'
 fi
 cd "$(dirname "$0")/.."
 top=$PWD
 date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
-tag=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
-[[ $tag == v* && $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || die 'unknown release or Arch archive date'
+# shellcheck source=ci/target
+source ci/target
+[[ $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ ]] || die 'unknown Arch archive date'
 
-packages=()
-versions=()
 mounts=()
-for name in vtium vtium-terminfo; do
-    version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' "$name/.SRCINFO")
-    arch=$(awk '$1=="arch"{print $3}' "$name/.SRCINFO")
-    pkg="$name-$version-$arch.pkg.tar.zst"
+for pkg in "${native_files[@]}"; do
     [[ -f $dir/$pkg && ! -L $dir/$pkg ]] || die "missing package $pkg"
-    packages+=("$pkg")
-    versions+=("$name $version")
     mounts+=(-v "$dir/$pkg:/pkgs/$pkg:ro")
 done
 cd "$dir"
-files=(*.pkg.tar.*)
-[[ ${#files[@]} == 2 ]] || die 'unexpected package'
+found=(*.pkg.tar.*)
+[[ ${#found[@]} == "${#native_files[@]}" ]] || die 'unexpected package'
 # Recompute the entire manifest. A truncated list must fail even if the
 # remaining line has the right hash.
 [[ -f SHA256SUMS && ! -L SHA256SUMS ]] || die "missing checksums"
-sha256sum -- "${packages[@]}" | cmp -s - SHA256SUMS ||
+sha256sum -- "${native_files[@]}" | cmp -s - SHA256SUMS ||
     die 'missing or incorrect package checksums'
 
 # base-20261108.0.623074, the base image from the same day as CI's builder.
@@ -49,13 +50,13 @@ if "$signed"; then
 fi
 jobs=$("$top/ci/binary-jobs")
 client=(docker run --rm -i --cpus "$jobs" "${mounts[@]}" -w /pkgs
-    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed"
+    -e CHECKSUMS="$(cat SHA256SUMS)" -e SIGNED="$signed" -e TRIAL="$trial"
     -v "$top/ci/check-runtime:/check-runtime:ro")
 if "$signed"; then
     # Share only loopback between the HTTPS fixture and the client.
     # The signer runs separately and emits public files only.
     web=$(docker run --rm -d --pull=never --network none --tmpfs /tls:mode=0700 \
-        -v "$top/ci/serve-redirects:/serve:ro" "$builder" python3 /serve "${packages[@]}")
+        -v "$top/ci/serve-redirects:/serve:ro" "$builder" python3 /serve "${native_files[@]}")
     trap 'docker stop -t 1 "$web" >/dev/null' EXIT
     docker run --rm --pull=never --network none --cpus "$jobs" "${mounts[@]}" \
         --tmpfs /keys:mode=0700 -e GNUPGHOME=/keys -e CHECKSUMS="$(cat SHA256SUMS)" \
@@ -64,10 +65,10 @@ if "$signed"; then
     docker exec "$web" tar -cf - -C /tmp repo unsigned successor sync pkg trial.crt |
         "${client[@]}" --pull=never --network "container:$web" \
         -v "$top/ci/check-signed-install:/check-signed-install:ro" \
-        "$base" bash /check-runtime "$date" "$tag" "${versions[@]}"
-    # Require a fresh fetch of both packages and both detached signatures.
+        "$base" bash /check-runtime "$date" "$upstream" "${package_lines[@]}"
+    # Require a fresh fetch of each package and its detached signature.
     requests=$(docker logs "$web" 2>&1)
-    for file in "${packages[@]}"; do
+    for file in "${native_files[@]}"; do
         for suffix in '' .sig; do
             for path in /arch/x86_64 /vtium/vtium-arch/releases/download/trial; do
                 grep -Fx "redirect $path/$file$suffix" <<<"$requests" ||
@@ -76,5 +77,5 @@ if "$signed"; then
         done
     done
 else
-    "${client[@]}" "$base" bash /check-runtime "$date" "$tag" "${versions[@]}"
+    "${client[@]}" "$base" bash /check-runtime "$date" "$upstream" "${package_lines[@]}"
 fi

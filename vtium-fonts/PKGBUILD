@@ -243,10 +243,9 @@ build() {
 }
 
 # make install-fonts installs the sets of the category folders classic,
-# code, console, nerd, scripts and small in vtium's
-# crates/vtium-config/frits into the folder of the same name under
-# /etc/vtium/fonts, and the layers of its layers folder into
-# /etc/vtium/fonts/layers. It leaves out every set and layer that a console
+# code, console, nerd, scripts and small in vtium's data/font-sets into the
+# folder of the same name under /etc/vtium/fonts, and the layers of its
+# layers folder into /etc/vtium/fonts/layers. It leaves out every set and layer that a console
 # package installs, so pacman can install vtium-fonts beside any console
 # package without two packages owning one file. Which sets the package
 # ships is therefore decided in vtium's tree. make install-fonts builds

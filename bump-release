@@ -1,22 +1,36 @@
 #!/bin/bash
-# Moves the release recipes to vtium's newest release, when vtium has
-# published one that is newer than the tag they build.
+# Moves the release recipes of one upstream repository to its newest
+# release, when it has published one that is newer than the tag they build.
 #
-#   ./bump-release             find the newest release and bump the recipes
+#   ./bump-release             bump the recipes that build vtium's releases
+#   ./bump-release vtium-config
+#   ./bump-release vtium-tools bump the recipe that builds the releases of
+#                              that repository
 #   ./bump-release git-recipes move the -git recipes to the tag the release
 #                              recipes build now
+#   ./bump-release rebuild     raise the pkgrel of every recipe of a signed
+#                              download, for a new set of its packages
 #   ./bump-release pkgver TAG  print the pkgver for TAG, such as 0.1.0alpha.6
 #                              for v0.1.0-alpha.6
 #
 # A release recipe is a directory of this repository whose PKGBUILD sets
-# _tag, the tag of vtium/vtium it builds: vtium, vtium-full, vtium-minspec,
-# vtium-minspec-gpu, vtium-terminfo and vtium-fonts. They move together,
-# because every console package built from a release depends on
-# vtium-terminfo from the same release, vtium-fonts ships the frits of
-# the same release, and the metapackage vtium-full, which builds nothing
-# from the tag, carries the release's version and asks for vtium and
-# vtium-fonts at least at that version. bump-release refuses to run when
-# their _tag values differ.
+# _tag, and its url names its upstream, the GitHub repository whose tag it
+# is. vtium, vtium-config and vtium-tools release at different times, so each
+# run moves the recipes of one upstream and leaves the others alone.
+#
+# vtium-config and vtium-tools build from a release's vendor archive too, at
+# the SHA-256 their PKGBUILD names. bump-release reads that SHA-256 from the
+# release's SHA256SUMS, and only after gh attestation verify has checked that
+# the repository's release workflow made SHA256SUMS from that tag's commit.
+#
+# The recipes of vtium/vtium are vtium-console, vtium-minspec,
+# vtium-minspec-gpu, vtium-terminfo and vtium-fonts, and the metapackages
+# vtium and vtium-full. They move together, because every console
+# package built from a release depends on vtium-terminfo from the same
+# release, vtium-fonts ships the frits of the same release, and each
+# metapackage, which builds nothing from the tag, carries the release's
+# version and asks for the console, or for vtium and vtium-fonts, at least at
+# that version. bump-release refuses to run when their _tag values differ.
 #
 # A -git recipe is a directory whose name ends in -git and whose PKGBUILD
 # sets no _tag: vtium-git, vtium-minspec-git, vtium-minspec-gpu-git and
@@ -33,8 +47,14 @@
 # main. bump-release git-recipes moves the -git recipes the same way to the
 # tag the release recipes build now, and changes nothing else.
 #
-# bump-release asks GitHub's API for vtium's releases, leaves out drafts,
-# and takes the release whose pkgver pacman's vercmp sorts highest. When
+# bump-release rebuild adds 1 to the pkgrel of each recipe that ci/target
+# lists and makes its .SRCINFO again. Two builds of one recipe differ in their
+# bytes, so a set that is built again needs new file names, and pacman tells
+# two packages apart by their versions alone. It prints each recipe with its
+# new version. It asks GitHub nothing.
+#
+# bump-release asks GitHub's API for the upstream's releases, leaves out
+# drafts, and takes the release whose pkgver pacman's vercmp sorts highest. When
 # that release is not newer than the recipes' _tag, it prints nothing and
 # changes nothing. When it is newer, bump-release rewrites _tag, pkgver and
 # pkgrel=1 in each release recipe, makes each one's .SRCINFO again with
@@ -51,6 +71,9 @@
 #   git_pkgver=0.1.0alpha.6.r0.g1a2b3c4  the pkgver of the -git recipes
 #   git_recipes=vtium-git         the -git recipes it rewrote
 #
+# A run for vtium-config or vtium-tools changes neither the README nor a -git
+# recipe, and prints no line about -git recipes.
+#
 # bump-release git-recipes prints the last two lines alone, or nothing when
 # every -git recipe already has that pkgver or a newer one.
 # The pkgver of a tag is the tag without its v and without the hyphen
@@ -60,25 +83,28 @@
 # dots, since pacman's vercmp orders an uppercase label differently. It
 # passes over a release whose tag has any other form, and prints a
 # ::warning:: line about it on stderr, which the watcher shows as a warning
-# on its run. An answer from the API that is not a JSON list of releases
+# on its run. When no release is left to take, as before the first one of
+# vtium-config or vtium-tools, bump-release prints a ::notice:: line on stderr
+# and succeeds. An answer from the API that is not a JSON list of releases
 # fails the run.
 #
 # Environment:
 #   GH_TOKEN             a GitHub token for the API request, when set; the
-#                        API answers fewer requests without one.
+#                        API answers fewer requests without one. gh needs it,
+#                        or a login of its own, to check an attestation.
 #   VTIUM_RELEASES_JSON  a file that stands in for the API's answer, for
 #                        test-bump-release.
 #   VTIUM_TAG_COMMITS    a file that stands in for the API's answer to which
 #                        commit a tag names, for test-bump-release: one line
 #                        for each tag, the tag and the commit's full hash.
+#   VTIUM_RELEASE_SUMS   a file that stands in for the release's SHA256SUMS,
+#                        for test-bump-release.
 set -euo pipefail
 
 # Whether a pre-release, such as v0.1.0-alpha.6, moves the release recipes.
 # yes: every new release moves them. no: only a release that GitHub does not
 # mark as a pre-release moves them.
 include_prereleases=yes
-
-repo=vtium/vtium
 
 die() {
 	printf 'bump-release: %s\n' "$*" >&2
@@ -91,17 +117,22 @@ pkgver_of() {
 	printf '%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[4]}"
 }
 
-usage="usage: bump-release, bump-release git-recipes, or bump-release pkgver TAG"
+usage="usage: bump-release [vtium-config|vtium-tools], bump-release git-recipes, bump-release rebuild, or bump-release pkgver TAG"
 mode=bump
+repo=vtium/vtium
 case ${1-} in
 pkgver)
 	[ $# = 2 ] || die "usage: bump-release pkgver TAG"
 	pkgver_of "$2" || die "the tag '$2' has neither the form vX.Y.Z nor vX.Y.Z-pre with a lowercase pre"
 	exit 0
 	;;
-git-recipes)
+git-recipes | rebuild)
 	[ $# = 1 ] || die "$usage"
-	mode=git-recipes
+	mode=$1
+	;;
+vtium-config | vtium-tools)
+	[ $# = 1 ] || die "$usage"
+	repo=vtium/$1
 	;;
 '') [ $# = 0 ] || die "$usage" ;;
 *) die "$usage" ;;
@@ -110,7 +141,7 @@ esac
 auth=()
 [ -z "${GH_TOKEN-}" ] || auth=(-H "Authorization: Bearer $GH_TOKEN")
 
-# commit_of TAG prints the full hash of the commit that TAG of vtium/vtium
+# commit_of TAG prints the full hash of the commit that TAG of the upstream
 # names, or fails when GitHub's API cannot say. The API peels an annotated
 # tag, as vtium's release tags are, down to its commit.
 commit_of() {
@@ -136,9 +167,34 @@ srcinfo() {
 top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$top"
 
+if [ "$mode" = rebuild ]; then
+	# shellcheck source=/dev/null
+	names=$(source ci/target && echo "${recipes[*]}") || die "ci/target refuses the recipes, so there is no set to raise"
+	read -ra recipes <<<"$names"
+	for r in "${recipes[@]}"; do
+		grep -qxE 'pkgrel=[1-9][0-9]*' "$r/PKGBUILD" || die "$r/PKGBUILD has no whole number as its pkgrel"
+	done
+	for r in "${recipes[@]}"; do
+		rel=$(sed -n 's/^pkgrel=//p' "$r/PKGBUILD")
+		sed -i "s/^pkgrel=.*/pkgrel=$((rel + 1))/" "$r/PKGBUILD"
+		srcinfo "$r"
+		printf '%s %s-%s\n' "$r" "$(sed -n 's/^pkgver=//p' "$r/PKGBUILD")" "$((rel + 1))"
+	done
+	exit 0
+fi
+
+# of_upstream prints those of the recipes on its standard input whose url
+# names the upstream.
+of_upstream() {
+	local r
+	while read -r r; do
+		! grep -qxF "url='https://github.com/$repo'" "$r/PKGBUILD" || printf '%s\n' "$r"
+	done
+}
+
 # The release recipes, and the one tag they all build.
-mapfile -t recipes < <(grep -l '^_tag=' -- */PKGBUILD | sed 's|/PKGBUILD$||' | LC_ALL=C sort)
-[ ${#recipes[@]} -gt 0 ] || die "no recipe here sets _tag"
+mapfile -t recipes < <(grep -l '^_tag=' -- */PKGBUILD | sed 's|/PKGBUILD$||' | LC_ALL=C sort | of_upstream)
+[ ${#recipes[@]} -gt 0 ] || die "no recipe here sets _tag and names https://github.com/$repo as its url"
 current=
 for r in "${recipes[@]}"; do
 	t=$(sed -n 's/^_tag=//p' "$r/PKGBUILD")
@@ -156,20 +212,21 @@ current_pkgver=$(pkgver_of "$current")
 # only the version the AUR shows.
 mapfile -t git_recipes < <(for f in *-git/PKGBUILD; do
 	[ -f "$f" ] && ! grep -q '^_tag=' "$f" && echo "${f%/PKGBUILD}"
-done | LC_ALL=C sort)
+done | LC_ALL=C sort | of_upstream)
 for r in "${git_recipes[@]}"; do
 	grep -q '^pkgver=' "$r/PKGBUILD" || die "$r/PKGBUILD has no pkgver line for bump-release to rewrite"
 	grep -q '^pkgver() *{' "$r/PKGBUILD" || die "$r/PKGBUILD has no pkgver() function, so it is not a -git recipe that bump-release can move"
 done
 
-# git_plan TAG picks the -git recipes to move to TAG: it sets git_pkgver to
-# what pkgver() prints for a build of TAG's commit, and git_moved to each
-# -git recipe whose pkgver sorts before git_pkgver. pkgver() names the
-# commit by its first seven hex digits, as git describe --abbrev=7 does.
+# git_plan TAG picks the -git recipes to move to TAG: it sets sha to TAG's
+# commit, git_pkgver to what pkgver() prints for a build of that commit, and
+# git_moved to each -git recipe whose pkgver sorts before git_pkgver.
+# pkgver() names the commit by its first seven hex digits, as git describe
+# --abbrev=7 does.
 # It changes no file, so a failure here leaves the tree as it was.
 git_plan() {
-	local sha r
-	sha=$(commit_of "$1") || die "GitHub's API cannot say which commit the tag $1 names, which the pkgver of the -git recipes needs"
+	local r
+	sha=$(commit_of "$1") || die "GitHub's API cannot say which commit the tag $1 names, which the bump needs"
 	git_pkgver="$(pkgver_of "$1").r0.g${sha:0:7}"
 	git_moved=()
 	for r in "${git_recipes[@]}"; do
@@ -188,6 +245,37 @@ git_move() {
 	done
 }
 
+# vendor_plan TAG sets vendor_sum to the SHA-256 of the vendor archive in
+# TAG's release, for a recipe that builds with it. The archive's line comes
+# from the release's SHA256SUMS, which counts only once gh has checked its
+# attestation: the upstream's release workflow made the file from sha, the
+# commit that git_plan found for TAG. It changes no recipe.
+vendor_plan() {
+	local sums name
+	name=${repo#*/}-${1#v}-vendor.tar.zst
+	sums=$(mktemp -d)
+	# shellcheck disable=SC2064 # the directory's name now, not at the end
+	trap "rm -rf -- '$sums'" EXIT
+	if [ -n "${VTIUM_RELEASE_SUMS-}" ]; then
+		cp -- "$VTIUM_RELEASE_SUMS" "$sums/SHA256SUMS"
+	else
+		curl -fsSL "https://github.com/$repo/releases/download/$1/SHA256SUMS" -o "$sums/SHA256SUMS" ||
+			die "the release $1 of $repo has no SHA256SUMS"
+	fi
+	gh attestation verify "$sums/SHA256SUMS" --repo "$repo" \
+		--signer-workflow "$repo/.github/workflows/release-vendor.yml" \
+		--source-ref "refs/tags/$1" --source-digest "$sha" --deny-self-hosted-runners >&2 ||
+		die "gh cannot verify that $repo's release workflow made the SHA256SUMS of $1"
+	vendor_sum=$(awk -v f="$name" '$2 == f { print $1 }' "$sums/SHA256SUMS")
+	[[ $vendor_sum =~ ^[0-9a-f]{64}$ ]] || die "the SHA256SUMS of $1 has no line for $name"
+}
+# old_vendor_sum DIR prints the SHA-256 that DIR's .SRCINFO gives the vendor
+# archive, or nothing when DIR builds without one.
+old_vendor_sum() {
+	awk -F' = ' '$1 == "\tsource" { src[++n] = $2 } $1 == "\tsha256sums" { sum[++m] = $2 }
+		END { for (i = 1; i <= n; i++) if (src[i] ~ /-vendor\.tar\.zst$/) print sum[i] }' "$1/.SRCINFO"
+}
+
 if [ "$mode" = git-recipes ]; then
 	git_plan "$current"
 	[ ${#git_moved[@]} -gt 0 ] || exit 0
@@ -197,7 +285,7 @@ if [ "$mode" = git-recipes ]; then
 	exit 0
 fi
 
-# vtium's releases, as GitHub's API lists them.
+# The upstream's releases, as GitHub's API lists them.
 if [ -n "${VTIUM_RELEASES_JSON-}" ]; then
 	releases=$(cat -- "$VTIUM_RELEASES_JSON")
 else
@@ -211,7 +299,11 @@ fi
 # error page, and bump-release fails with it, rather than read the answer as
 # no newer release.
 [ -n "${releases//[[:space:]]/}" ] || die "GitHub's API gave an empty answer, which is not a list of releases"
-listed=$(jq -r 'if type == "array" then .[] | select(.draft | not) | [.tag_name, (.prerelease | tostring), .html_url] | @tsv else error("not a list of releases") end' <<<"$releases" 2>&1) ||
+listed=$(jq -r 'if type == "array" and all(.[]; type == "object"
+		and (.tag_name | type) == "string" and (.html_url | type) == "string"
+		and (.draft | type) == "boolean" and (.prerelease | type) == "boolean")
+	then .[] | select(.draft | not) | [.tag_name, (.prerelease | tostring), .html_url] | @tsv
+	else error("not a list of releases") end' <<<"$releases" 2>&1) ||
 	die "GitHub's API answered with something other than a list of releases: ${listed:0:200}"
 
 # The newest release that qualifies: no draft, and no pre-release unless
@@ -231,26 +323,34 @@ while IFS=$'\t' read -r tag pre url; do
 	fi
 done <<<"$listed"
 
-[ -n "$best" ] || exit 0
+if [ -z "$best" ]; then
+	printf '::notice::%s has no release yet that bump-release takes, so there is nothing to move to\n' "$repo" >&2
+	exit 0
+fi
 [ "$(vercmp "$best_pkgver" "$current_pkgver")" -gt 0 ] || exit 0
 
-# The README's table of recipes names the tag in the row of vtium/, and
+# The README's table of recipes names the tag in the row of vtium-console/, and
 # bump-release rewrites it there. It checks for the row before it changes
 # anything, so that it never leaves the recipes moved and the README not.
 # shellcheck disable=SC2016 # the backquotes are Markdown's, not the shell's
-row='^| `vtium/` |.*the tag `[^`]*`'
-grep -q "$row" README.md ||
-	die "README.md has no row for vtium/ that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
+row='^| `vtium-console/` |.*the tag `[^`]*`'
+[ "$repo" != vtium/vtium ] || grep -q "$row" README.md ||
+	die "README.md has no row for vtium-console/ that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
 git_plan "$best"
+for r in "${recipes[@]}"; do
+	[ -z "$(old_vendor_sum "$r")" ] || vendor_plan "$best"
+done
 
 for r in "${recipes[@]}"; do
+	old=$(old_vendor_sum "$r")
+	[ -z "$old" ] || sed -i "s/$old/$vendor_sum/" "$r/PKGBUILD"
 	sed -i -e "s/^_tag=.*/_tag=$best/" -e "s/^pkgver=.*/pkgver=$best_pkgver/" \
 		-e 's/^pkgrel=.*/pkgrel=1/' "$r/PKGBUILD"
 	srcinfo "$r"
 done
 git_move
 
-sed -i "/^| \`vtium\/\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
+[ "$repo" != vtium/vtium ] || sed -i "/^| \`vtium-console\/\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
 
 printf 'current=%s\n' "$current"
 printf 'tag=%s\n' "$best"
@@ -258,5 +358,6 @@ printf 'pkgver=%s\n' "$best_pkgver"
 printf 'prerelease=%s\n' "$best_pre"
 printf 'url=%s\n' "$best_url"
 printf 'recipes=%s\n' "${recipes[*]}"
+[ ${#git_recipes[@]} -gt 0 ] || exit 0
 printf 'git_pkgver=%s\n' "$git_pkgver"
 printf 'git_recipes=%s\n' "${git_moved[*]}"

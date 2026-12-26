@@ -1,0 +1,129 @@
+# Maintainer: Aaron Bockelie <aaronsb@gmail.com>
+#
+# vtium-tools, small programs for people who live in a terminal, built from
+# a release of its own repository, vtium/vtium-tools. The tools run in any
+# terminal, so the package depends on nothing of vtium's. The maintainer
+# signs the tag with the SSH key in allowed_signers, and prepare() checks
+# the tag's signature against that file before it builds. The release's
+# vendor archive holds the source of every crate the program builds with, so
+# the build needs no network.
+#
+# The program is vtium-tools, and it looks at the name it was started by.
+# Its other names are links: vt, vtium-clipboard and vticlip. Another
+# program may own the name vt, so the link /usr/bin/vt is a package of its
+# own, vtium-tools-vt, and vtium-tools installs beside that other program.
+#
+# _tag, pkgver and the vendor archive's SHA-256 name the release. A bump
+# writes all three: ./bump-release vtium-tools, in the repository of these
+# recipes. _tag=v0 stands for no release yet. aur-publish refuses the
+# recipe while the SHA-256 is all zeros.
+#
+# pkgver is the tag without its v and without the hyphen before a
+# pre-release: v0.1.0-alpha.19 is 0.1.0alpha.19, which pacman sorts before
+# 0.1.0 (vercmp).
+
+# Where /usr/bin/vt goes: yes puts the link in vtium-tools-vt, and no puts
+# it back into vtium-tools, which then provides and replaces vtium-tools-vt,
+# so a package that depends on vtium-tools-vt keeps working.
+_vt_package=yes
+
+pkgbase=vtium-tools
+if [[ $_vt_package == yes ]]; then
+  pkgname=('vtium-tools' 'vtium-tools-vt')
+  _vt_optdepends=('vtium-tools-vt: the command vt, the short name of vtium-tools')
+  _vt_conflicts=()
+else
+  pkgname=('vtium-tools')
+  _vt_optdepends=()
+  _vt_conflicts=('vtium-tools-vt')
+  provides=('vtium-tools-vt')
+  replaces=('vtium-tools-vt')
+fi
+_tag=v0
+pkgver=0
+pkgrel=1
+pkgdesc='Small terminal programs, run as vt: a markdown reader, an ANSI art viewer and a clipboard tool'
+arch=('x86_64')
+url='https://github.com/vtium/vtium-tools'
+license=('MIT')
+# python writes the notices of the crates.
+makedepends=('cargo' 'git' 'openssh' 'python')
+options=('!debug')
+# makepkg unpacks the vendor archive in $srcdir, beside the source tree.
+# cargo reads the .cargo/config.toml of a parent folder too, so it finds the
+# crates in $srcdir/vendor.
+source=("vtium-tools::git+https://github.com/vtium/vtium-tools.git#tag=${_tag}"
+        "https://github.com/vtium/vtium-tools/releases/download/${_tag}/vtium-tools-${_tag#v}-vendor.tar.zst"
+        'allowed_signers')
+sha256sums=('SKIP'
+            '0000000000000000000000000000000000000000000000000000000000000000'
+            'b78fdfa9ffe47c73062cbe69f711c350f20fe5a5847e1f6efd6f4670eddbfaa8')
+
+# The maintainer signs each release tag with the SSH key in allowed_signers,
+# which the source lists, so makepkg checks its SHA-256 and links it into
+# $srcdir. _check_signature stops the build unless the tag carries an SSH
+# signature that git verifies against that file alone, by a key the file
+# names for the namespace git. makepkg checks only PGP signatures, so the
+# source carries no ?signed. git checks the signature with ssh-keygen, from
+# openssh. The file sits beside the PKGBUILD, because the AUR refuses a
+# keys/ directory that holds anything but PGP keys in keys/pgp/.
+_check_signature() {
+  local tag
+  if ! tag=$(git -C "$srcdir/vtium-tools" cat-file tag "$_tag") ||
+    ! grep -qxF -- '-----BEGIN SSH SIGNATURE-----' <<<"$tag"; then
+    printf 'The tag %s carries no SSH signature.\n' "$_tag" >&2
+    return 1
+  fi
+  git -C "$srcdir/vtium-tools" -c gpg.ssh.allowedSignersFile="$srcdir/allowed_signers" \
+    -c gpg.minTrustLevel=fully verify-tag "$_tag"
+}
+
+prepare() {
+  _check_signature
+}
+
+# _make TARGET... runs vtium-tools' Makefile, which decides what the package
+# installs and where. The network is off, so a crate that the vendor archive
+# lacks stops the build.
+#
+# NOTICES_TOOL names the tool that writes the copyright notices of the
+# crates. It comes in the vendor archive, and the Makefile looks for it
+# inside the source tree, while makepkg unpacks the archive beside the tree.
+_make() {
+  CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=target \
+    make -C "$srcdir/vtium-tools" PREFIX=/usr \
+    NOTICES_TOOL="$srcdir/vendor/vtium-notices/notices" "$@"
+}
+
+build() {
+  _make build
+}
+
+# The program with its links vtium-clipboard and vticlip, and the licenses,
+# with crate-notices.txt, the copyright notices of the crates, among them.
+# vtium's LICENSE and COPYING come from the vendor archive, because the
+# program holds a crate of vtium's. make install makes the link vt too, and
+# _vt_package decides whether it stays.
+package_vtium-tools() {
+  depends=('glibc' 'libgcc')
+  # Before 0.1.0-alpha.19 the package vtium held the clipboard names. The
+  # other console packages of that time provide vtium at their own version,
+  # so this covers them too.
+  conflicts=('vtium<0.1.0alpha.19' "${_vt_conflicts[@]}")
+  optdepends=("${_vt_optdepends[@]}")
+  _make install DESTDIR="$pkgdir"
+  [[ $_vt_package != yes ]] || rm "$pkgdir/usr/bin/vt"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" \
+    "$srcdir/vendor/vtium-LICENSE" "$srcdir/vendor/vtium-COPYING"
+}
+
+# The link /usr/bin/vt alone, with the license. pacman refuses to install it beside another
+# package that owns /usr/bin/vt.
+package_vtium-tools-vt() {
+  pkgdesc='The command vt, the short name of vtium-tools'
+  arch=('any')
+  depends=('vtium-tools')
+  install -d "$pkgdir/usr/bin"
+  ln -s vtium-tools "$pkgdir/usr/bin/vt"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" "$srcdir/vtium-tools/LICENSE"
+}

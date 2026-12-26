@@ -1,0 +1,43 @@
+#!/bin/bash
+# Check that each package that holds a compiled program carries the copyright
+# notices of the crates that its programs link, whose licenses ask for it.
+#
+#   ci/check-notices PACKAGE_FILE...
+#
+# The file is /usr/share/licenses/PACKAGE/crate-notices.txt, and vtium's
+# tools/vendor/notices writes it. It lists the programs it covers near its
+# top, one to a line, as in "- vtium-config 0.1.0-alpha.19". The check looks
+# there for each compiled program in the package's /usr/bin, and for an entry
+# that says "Linked into: PROGRAM".
+set -euo pipefail
+die() { echo "check-notices: $*" >&2; exit 1; }
+[[ $# -gt 0 ]] || die 'usage: ci/check-notices PACKAGE_FILE...'
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+checked=0
+for file; do
+	mkdir "$work/root"
+	bsdtar -xf "$file" -C "$work/root"
+	name=$(sed -n 's/^pkgname = //p' "$work/root/.PKGINFO")
+	[[ $name =~ ^[a-z0-9@._+-]+$ ]] || die "$file names no package"
+	notices=$work/root/usr/share/licenses/$name/crate-notices.txt
+	programs=()
+	for path in "$work/root/usr/bin/"*; do
+		if [[ -f $path && ! -L $path && $(head -c 4 "$path" | od -An -tx1) == ' 7f 45 4c 46' ]]; then
+			programs+=("${path##*/}")
+		fi
+	done
+	if [[ ${#programs[@]} -gt 0 ]]; then
+		[[ -s $notices ]] || die "$name holds ${programs[*]} and no usr/share/licenses/$name/crate-notices.txt"
+		for program in "${programs[@]}"; do
+			grep -q "^- $program [0-9]" "$notices" || die "the crate notices of $name do not name $program"
+			grep -qE "^Linked into: (.*, )?$program(,|\$)" "$notices" || die "the crate notices of $name list no crate of $program"
+		done
+		echo "check-notices: $name, $(stat -c %s "$notices") bytes for ${programs[*]}"
+		checked=$((checked + 1))
+	fi
+	chmod -R u+w "$work/root"
+	rm -r "${work:?}/root"
+done
+echo "check-notices: $checked of $# packages hold a compiled program, each with its notices"

@@ -23,23 +23,22 @@
 # So a run publishes whatever an earlier run missed, whether GitHub dropped
 # that run, its gate failed, or one push failed.
 #
-# The order matters on the AUR, which gives each package name to one AUR
-# repository. The consoles go first, then vtium-fonts and the terminfo
-# recipes: before vtium-terminfo had a recipe of its own, the vtium recipe
-# built it, so the new vtium must give up the name vtium-terminfo before the
-# vtium-terminfo repository can take it, and the same holds for vtium-git
-# and vtium-terminfo-git. A console's push would therefore drop its terminfo
-# package from the AUR until the terminfo recipe follows. The metapackage
-# vtium-full goes last, after vtium and vtium-fonts, which it depends on, so
-# the AUR never offers it before the packages it names. publish-aur pushes
-# no recipe whose dependencies in this repository (vtium's on vtium-terminfo,
-# for one) are neither up to date on the AUR nor about to be pushed in this
-# run, and it fails the run when a recipe reached the AUR but one of those
-# dependencies did not.
+# The order matters on the AUR, because an AUR helper that installs a package
+# looks there for each package it depends on. So every recipe goes after the
+# recipes that build what it depends on: vtium-terminfo, vtium-tools and
+# vtium-fonts first, then the consoles, then vtium-config, then the
+# metapackage vtium, and vtium-full last. The order comes from the .SRCINFO
+# files, so a new recipe needs no change here. Recipes that depend on each
+# other stop the run before it pushes anything.
 #
-# publish-aur tries every recipe, and fails at the end if a push failed, a
-# recipe was held back for its dependencies, or a dependency did not follow.
-# A recipe whose AUR history differs makes a warning, not a failure.
+# publish-aur pushes no recipe whose dependencies in this repository are
+# neither up to date on the AUR nor about to be pushed in this run. When a
+# push fails, publish-aur also holds back each later recipe that depends on
+# it, so the AUR never offers vtium without vtium-config.
+#
+# publish-aur tries every recipe, and fails at the end if a push failed or a
+# recipe was held back for its dependencies. A recipe whose AUR history
+# differs makes a warning, not a failure.
 #
 # AUR_SSH_KEY holds a private key with no passphrase, whose public half the
 # AUR account that maintains the packages lists. publish-aur loads it into
@@ -77,21 +76,43 @@ while read -r d; do
 	unpublished[$d]=1
 done <ci/unpublished
 
-# Every recipe, the consoles first, then vtium-fonts and the terminfo
-# recipes, then vtium-full.
-mapfile -t order < <(for f in */PKGBUILD; do echo "${f%/PKGBUILD}"; done | LC_ALL=C sort |
-	awk '/^vtium-full$/ { meta[++m] = $0; next }
-		/^vtium-fonts$|-terminfo(-git)?$/ { last[++n] = $0; next } { print }
-		END { for (i = 1; i <= n; i++) print last[i]; for (i = 1; i <= m; i++) print meta[i] }')
-
-# The recipes of this repository that DIR's packages depend on.
+# The recipes of this repository that DIR's packages depend on, to run or to
+# build. A package can come from a recipe of another name, as vtium-tools-vt
+# comes from vtium-tools, so the .SRCINFO files say which recipe builds it.
+# When none builds a package of that name, the recipe that provides the name
+# counts, as vtium-tools does for vtium-tools-vt with _vt_package=no.
 local_deps() {
-	local d
-	while read -r d; do
-		[ -f "$d/PKGBUILD" ] && [ "$d" != "$1" ] && echo "$d"
-	done < <(sed -n 's/^[[:space:]]*depends = \([^<>=:]*\).*/\1/p' "$1/.SRCINFO" | sort -u)
-	return 0
+	awk -v dir="$1" '
+		FNR == 1 { here = FILENAME; gsub(/^\.\/|\/\.SRCINFO$/, "", here) }
+		$1 == "pkgname" { recipe[$3] = here }
+		$1 == "provides" { sub(/[<>=:].*/, "", $3); provider[$3] = here }
+		here == dir && ($1 == "depends" || $1 == "makedepends") { sub(/[<>=:].*/, "", $3); need[$3] }
+		END {
+			for (d in need) {
+				from = d in recipe ? recipe[d] : provider[d]
+				if (from != "" && from != dir) found[from]
+			}
+			for (d in found) print d
+		}' ./*/.SRCINFO | LC_ALL=C sort
 }
+
+# Every recipe, each after those it depends on. depth DIR sets level[DIR] to
+# the length of the longest chain of dependencies below DIR, and the recipes
+# go by level, then by name.
+declare -A level=()
+depth() {
+	local dep max=0
+	[ "${level[$1]-}" != open ] || die "$1 depends on itself, through the recipes of this repository"
+	[ -z "${level[$1]-}" ] || return 0
+	level[$1]=open
+	for dep in $(local_deps "$1"); do
+		depth "$dep"
+		[ "${level[$dep]}" -lt "$max" ] || max=$((level[$dep] + 1))
+	done
+	level[$1]=$max
+}
+for f in */PKGBUILD; do depth "${f%/PKGBUILD}"; done
+mapfile -t order < <(for d in "${!level[@]}"; do echo "${level[$d]} $d"; done | LC_ALL=C sort -k1,1n -k2 | cut -d' ' -f2)
 
 # Each recipe's state, decided before anything is pushed: unpublished,
 # current, push, diverged or failed.
@@ -166,6 +187,15 @@ unset AUR_SSH_KEY
 
 pushed=()
 for d in "${push[@]}"; do
+	missing=
+	for dep in $(local_deps "$d"); do
+		[ "${state[$dep]}" != failed ] || missing+=" $dep"
+	done
+	if [ -n "$missing" ]; then
+		echo "::error::publish-aur holds $d back, because it depends on$missing, which did not reach the AUR in this run."
+		state[$d]=failed failed+=("$d")
+		continue
+	fi
 	echo "::group::aur-publish ${dry:+--dry-run }$d"
 	if ./aur-publish ${dry:+--dry-run} "$d"; then
 		echo "::endgroup::"
@@ -175,19 +205,6 @@ for d in "${push[@]}"; do
 		echo "::error::aur-publish $d failed"
 		state[$d]=failed failed+=("$d")
 	fi
-done
-
-# Each recipe that reached the AUR has its dependencies there too.
-for d in "${pushed[@]}"; do
-	for dep in $(local_deps "$d"); do
-		case ${state[$dep]} in
-		current | pushed) ;;
-		*)
-			echo "::error::$d reached the AUR, but its dependency $dep did not, so $dep is missing from the AUR until someone publishes it: run ./aur-publish $dep."
-			failed+=("$d needs $dep")
-			;;
-		esac
-	done
 done
 
 verb=published

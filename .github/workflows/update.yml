@@ -1,19 +1,23 @@
-name: watch vtium's releases
+name: watch the releases
 
-# The watcher. When vtium publishes a release newer than the tag the release
-# recipes build, it moves the six release recipes to that release in one
-# pull request (./bump-release). The same pull request moves the static
-# pkgver of the -git recipes to that release. The watcher queues the pull
-# request to merge once build.yml's gate passes. build.yml then publishes
-# the recipes to the AUR from main.
+# The watcher. It follows the releases of vtium, vtium-config and vtium-tools,
+# each in a job and a pull request of its own. When one of them publishes a
+# release newer than the tag its recipes build, the watcher moves those recipes
+# to that release (./bump-release). The recipes of the program vtium are
+# vtium-console, vtium-terminfo, vtium-fonts, the minspec consoles and the
+# metapackages vtium and vtium-full, and its pull request also moves the
+# static pkgver of the -git recipes. vtium-config and vtium-tools
+# have one recipe each. The watcher queues each pull request to
+# merge once build.yml's gate passes. build.yml then publishes the recipes to
+# the AUR from main.
 on:
   schedule:
     - cron: '23 5 * * *'
   workflow_dispatch:
-  # vtium's release workflow can send this event to start the watcher at
-  # once instead of at the next scheduled run.
+  # Each program's release workflow can send its event to start the watcher at
+  # once instead of at the next scheduled run. Every event looks at all three.
   repository_dispatch:
-    types: [vtium-release]
+    types: [vtium-release, vtium-config-release, vtium-tools-release]
 
 # Two runs at once would race to push the same branch.
 concurrency:
@@ -47,7 +51,7 @@ jobs:
       # gets 403, which is how the alpha.6 bump failed: a fine-grained token
       # whose resource owner was a user and not the vtium organization. The
       # check runs on every run, so a manual run of the watcher proves a new
-      # token even when vtium has published no new release.
+      # token even when there is no new release.
       - name: Check that the bump token may push
         env:
           BUMP_PAT: ${{ secrets.BUMP_PAT }}
@@ -66,6 +70,19 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
+    # The recipes of each program follow the releases of the repository of its
+    # name. When one job fails, the others still run.
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        program: [vtium, vtium-config, vtium-tools]
+    # BRANCH holds the program's bump, and each commit message there starts
+    # with SUBJECT, which is how the watcher knows its own commits.
+    env:
+      PROGRAM: ${{ matrix.program }}
+      BRANCH: bump/${{ matrix.program }}-release
+      SUBJECT: "bump: the release recipes build ${{ matrix.program }}"
     steps:
       - name: Install the tools
         run: pacman -Syu --noconfirm --needed git jq github-cli
@@ -81,16 +98,19 @@ jobs:
 
       # bump-release prints key=value lines, which become this step's
       # outputs, or nothing when the recipes already build the newest
-      # release. Every step below is guarded on the output tag.
-      - name: Find vtium's newest release
+      # release or the program has none yet. Every step below is guarded on the
+      # output tag. bump-release takes no name for vtium's own recipes.
+      - name: Find the newest release
         id: up
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          name=()
+          [ "$PROGRAM" = vtium ] || name=("$PROGRAM")
           # The shell, which runs as root, writes the outputs file, and
           # bump-release, which runs as builder, only prints.
           # shellcheck disable=SC2024
-          sudo -u builder --preserve-env=GH_TOKEN ./bump-release >> "$GITHUB_OUTPUT"
+          sudo -u builder --preserve-env=GH_TOKEN ./bump-release "${name[@]}" >> "$GITHUB_OUTPUT"
 
       # ci/open-bump runs git as root, so the workspace goes back to root.
       - name: Give the workspace back to root
@@ -105,7 +125,9 @@ jobs:
       # write, such as a recipe change a person pushed onto it. Rewriting it
       # would rebuild the branch from main and drop that commit. ci/open-bump
       # tells the watcher's own commits, which GitHub makes and signs, from
-      # others.
+      # others. A pull request from a fork can have a branch of the same name,
+      # and the watcher must never queue that one to merge, so it looks only at
+      # branches of this repository.
       - name: Look at the open bump pull request
         id: open
         if: steps.up.outputs.tag
@@ -113,21 +135,21 @@ jobs:
           GH_TOKEN: ${{ secrets.BUMP_PAT }}
           TAG: ${{ steps.up.outputs.tag }}
         run: |
-          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head bump/vtium-release --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
           [ -n "$pr" ] || exit 0
           echo "number=$pr" >> "$GITHUB_OUTPUT"
           title=$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json title --jq .title)
-          foreign=$(ci/open-bump foreign "$pr" "bump: the release recipes build vtium ")
-          if [ "$title" = "vtium $TAG" ]; then
-            echo "::notice::#$pr already proposes vtium $TAG, so the watcher leaves it as it is."
+          foreign=$(ci/open-bump foreign "$pr" "$SUBJECT ")
+          if [ "$title" = "$PROGRAM $TAG" ]; then
+            echo "::notice::#$pr already proposes $PROGRAM $TAG, so the watcher leaves it as it is."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$foreign" ]; then
-            echo "::notice::#$pr carries commits the watcher did not write ($foreign), so the watcher leaves it as it is and proposes vtium $TAG once #$pr merges or closes."
+            echo "::notice::#$pr carries commits the watcher did not write ($foreign), so the watcher leaves it as it is and proposes $PROGRAM $TAG once #$pr merges or closes."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # One branch for every bump: when vtium publishes another release
-      # before the last bump merged, the watcher rewrites the open pull
+      # One branch for every bump of a program: when it publishes another
+      # release before the last bump merged, the watcher rewrites the open pull
       # request to the newer release instead of opening a second one.
       # ci/open-bump has GitHub make the commit, so it is signed.
       - name: Open the pull request
@@ -135,11 +157,10 @@ jobs:
         if: steps.up.outputs.tag && steps.open.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.BUMP_PAT }}
-          BRANCH: bump/vtium-release
-          TITLE: "vtium ${{ steps.up.outputs.tag }}"
-          MESSAGE: "bump: the release recipes build vtium ${{ steps.up.outputs.tag }}, in place of ${{ steps.up.outputs.current }}"
+          TITLE: "${{ matrix.program }} ${{ steps.up.outputs.tag }}"
+          MESSAGE: "${{ env.SUBJECT }} ${{ steps.up.outputs.tag }}${{ steps.up.outputs.current != 'v0' && format(', in place of {0}', steps.up.outputs.current) || '' }}"
           BODY: |
-            vtium published the release [${{ steps.up.outputs.tag }}](${{ steps.up.outputs.url }})${{ steps.up.outputs.prerelease == 'true' && ', a pre-release,' || '' }} and the release recipes built ${{ steps.up.outputs.current }}. The watcher (`.github/workflows/update.yml`, which runs `./bump-release`) moves the recipes ${{ steps.up.outputs.recipes }} to the tag `${{ steps.up.outputs.tag }}`, as pkgver `${{ steps.up.outputs.pkgver }}` and pkgrel 1, makes each one's `.SRCINFO` again, and rewrites the tag in the README's table.${{ steps.up.outputs.git_recipes && format(' It also moves the static pkgver of the -git recipes {0} to `{1}`, the version their `pkgver()` prints for a build of the tag''s commit, so the AUR shows them at the new release and a build from a later commit on main sorts after it.', steps.up.outputs.git_recipes, steps.up.outputs.git_pkgver) || '' }}
+            ${{ matrix.program }} published the release [${{ steps.up.outputs.tag }}](${{ steps.up.outputs.url }})${{ steps.up.outputs.prerelease == 'true' && ', a pre-release,' || '' }} and ${{ steps.up.outputs.current != 'v0' && format('the release recipes built {0}', steps.up.outputs.current) || 'its recipe has built no release yet' }}. The watcher (`.github/workflows/update.yml`, which runs `./bump-release${{ matrix.program != 'vtium' && format(' {0}', matrix.program) || '' }}`) moves the recipe${{ matrix.program == 'vtium' && 's' || '' }} ${{ steps.up.outputs.recipes }} to the tag `${{ steps.up.outputs.tag }}`, as pkgver `${{ steps.up.outputs.pkgver }}` and pkgrel 1, makes each one's `.SRCINFO` again, and ${{ matrix.program == 'vtium' && 'rewrites the tag in the README''s table' || 'writes the SHA-256 of the release''s vendor archive into the recipe. The SHA-256 comes from the release''s `SHA256SUMS`, whose build provenance attestation the watcher checked' }}.${{ steps.up.outputs.git_recipes && format(' It also moves the static pkgver of the -git recipes {0} to `{1}`, the version their `pkgver()` prints for a build of the tag''s commit, so the AUR shows them at the new release and a build from a later commit on main sorts after it.', steps.up.outputs.git_recipes, steps.up.outputs.git_pkgver) || '' }}
 
             build.yml builds every recipe from the new tag, checks the tag's SSH signature against each recipe's `allowed_signers`, and runs `aur-publish --dry-run` for each recipe. The watcher queues this pull request to merge once that build's gate passes, unless a recipe opts out with `ci/<recipe>/.no-auto-merge`. After the merge, build.yml on main publishes the recipes the AUR is behind on. A commit pushed onto this pull request stays: the watcher leaves a bump pull request alone once it carries a commit the watcher did not write.
         run: ci/open-bump >> "$GITHUB_OUTPUT"
@@ -147,10 +168,13 @@ jobs:
       # The pull request this run opened, or the open one it left alone.
       #
       # A recipe opts out of the merge with ci/<recipe>/.no-auto-merge on the
-      # pull request's branch. The step fetches that branch by name, because
-      # GitHub makes a new pull request's refs/pull/<n>/head a moment after
-      # ci/open-bump returns, while the branch is already there. The watcher
-      # then turns off an auto-merge that is already on, and the pull request waits for the maintainer.
+      # pull request's branch. The file holds the pull request of the program
+      # that the recipe belongs to: vtium-config's and vtium-tools' each hold
+      # their own, and every other recipe's holds vtium's. The step fetches
+      # that branch by name, because GitHub makes a new pull request's
+      # refs/pull/<n>/head a moment after ci/open-bump returns, while the
+      # branch is already there. The watcher then turns off an auto-merge that
+      # is already on, and the pull request waits for the maintainer.
       # Otherwise the watcher refuses to queue the merge unless main requires
       # the check gate, since GitHub would merge the pull request before its
       # build finished, and queues it through GraphQL's
@@ -165,7 +189,11 @@ jobs:
         run: |
           R=$GITHUB_REPOSITORY
           git fetch -q origin "refs/heads/$(gh pr view "$PR" -R "$R" --json headRefName --jq .headRefName)"
-          held=$(git ls-tree -r --name-only FETCH_HEAD -- ci | grep '/\.no-auto-merge$' | tr '\n' ' ' || true)
+          held=$(git ls-tree -r --name-only FETCH_HEAD -- ci | awk -F/ -v program="$PROGRAM" '
+            $NF == ".no-auto-merge" {
+              owner = $2 == "vtium-config" || $2 == "vtium-tools" ? $2 : "vtium"
+              if (NF == 2 || owner == program) printf "%s ", $0
+            }')
           auto=$(gh pr view "$PR" -R "$R" --json autoMergeRequest --jq '.autoMergeRequest != null')
           if [ -n "$held" ]; then
             if [ "$auto" = true ]; then

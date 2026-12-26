@@ -3,38 +3,62 @@
 set -euo pipefail
 die() { echo "build-binaries: $*" >&2; exit 1; }
 
-[[ $# == 1 ]] || die 'usage: ci/build-binaries NEW_DIRECTORY'
+# With --trial, the programs may print another version than their packages have
+# (ci/check-binaries). ci/prepare-download refuses such a build.
+trial=()
+if [[ ${1-} == --trial ]]; then
+    trial=(--trial)
+    shift
+fi
+[[ $# == 1 && $1 != --* ]] || die 'usage: ci/build-binaries [--trial] NEW_DIRECTORY'
 mkdir -m700 -- "$1" || die 'choose a new directory for each build'
 out=$(realpath -- "$1")
+[[ ${#trial[@]} == 0 ]] || touch "$out/trial"
 top=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 cd "$top"
-git diff --quiet HEAD -- vtium vtium-terminfo .github/workflows/build.yml ||
+# shellcheck source=ci/target
+source ci/target
+git diff --quiet HEAD -- "${recipes[@]}" .github/workflows/build.yml ci/target ||
     die 'commit the recipe or workflow changes first'
 mkdir "$out"/{inputs,build,release,pkgs}
-recipe=$(git rev-parse HEAD)
-git archive "$recipe" vtium vtium-terminfo | tar -xf - -C "$out/build"
-tag=$(sed -n 's/^_tag=//p' "$out/build/vtium/PKGBUILD")
-[[ $tag =~ ^v[0-9][0-9a-z.-]+$ ]] || die 'invalid tag'
-grep -qxF "_tag=$tag" "$out/build/vtium-terminfo/PKGBUILD" ||
-    die 'the recipes must name the same release tag'
+recipe_commit=$(git rev-parse HEAD)
+# Each recipe has a folder of its own to build in.
+for recipe in "${recipes[@]}"; do
+    mkdir "$out/build/$recipe"
+    git archive "$recipe_commit" "$recipe" | tar -xf - -C "$out/build/$recipe"
+done
 date=$(awk '$1=="ARCH_ARCHIVE_DATE:" {print $2}' .github/workflows/build.yml)
 image=$(awk '$1=="image:" {print $2; exit}' .github/workflows/build.yml)
 [[ $date =~ ^[0-9]{4}/[0-9]{2}/[0-9]{2}$ && $image =~ ^archlinux:base-devel@sha256:[0-9a-f]{64}$ ]] ||
     die 'cannot find the pinned Arch archive or builder in build.yml'
 
-# makepkg needs Git history for the revision string and a signed tag.
-repo=https://github.com/vtium/vtium.git
-src=$out/inputs/vtium
-git clone --bare --no-local --single-branch --branch "$tag" "${VTIUM_ARCH_REPO:-$repo}" "$src"
-git -C "$src" remote set-url origin "$repo"
-git -C "$src" -c gpg.ssh.allowedSignersFile="$out/build/vtium/allowed_signers" \
-    -c gpg.minTrustLevel=fully verify-tag "$tag"
-commit=$(git -C "$src" rev-parse "$tag^{commit}")
-printf 'upstream %s %s\nrecipes %s\nArch Linux x86_64 %s %s\n' \
-    "$tag" "$commit" "$recipe" "$date" "$image" | tee "$out/inputs.txt"
+# clone_of PROGRAM: the clone of the program's repository, checked against the
+# key that the recipe names. makepkg needs Git history for the revision string
+# and a signed tag.
+clone_of() {
+    local name=$1 recipe tag url=https://github.com/vtium/$1.git src=$out/inputs/$1
+    # VTIUM_ARCH_REPOS names a folder that holds a clone of each repository.
+    local from=$url
+    [[ -z ${VTIUM_ARCH_REPOS-} ]] || from=$VTIUM_ARCH_REPOS/$name
+    recipe=$(recipe_of "$name")
+    tag=$(tag_of "$recipe")
+    [[ $tag =~ ^v[0-9][0-9a-z.-]+$ ]] || die "$recipe names no release: $tag"
+    git clone --bare --no-local --single-branch --branch "$tag" \
+        "$from" "$src"
+    git -C "$src" remote set-url origin "$url"
+    git -C "$src" -c gpg.ssh.allowedSignersFile="$out/build/$recipe/$recipe/allowed_signers" \
+        -c gpg.minTrustLevel=fully verify-tag "$tag"
+    printf 'upstream %s %s %s\n' "$name" "$tag" "$(git -C "$src" rev-parse "$tag^{commit}")" >>"$out/inputs.txt"
+}
+printf 'recipes %s\nArch Linux x86_64 %s %s\n' "$recipe_commit" "$date" "$image" >"$out/inputs.txt"
+for name in "${programs[@]}"; do clone_of "$name"; done
+cat "$out/inputs.txt"
 
-# Verify the release files before extracting the vendored crates. The
-# recipes compile the signed Git tree and check each font archive themselves.
+# Verify the release files of each program before anything reads them. The
+# recipes compile the signed Git tree with the crates of the vendor archive,
+# and check each font archive themselves. VTIUM_ARCH_SOURCES names a folder
+# that may hold the files already, each release's in a folder of the program's
+# name or beside the font archives.
 cache=${VTIUM_ARCH_SOURCES:-}
 if [[ -n $cache ]]; then cache=$(realpath -e -- "$cache"); fi
 fetch() {
@@ -45,52 +69,76 @@ fetch() {
         curl --proto '=https' --retry 3 -fsSL "$1" -o "$2"
     fi
 }
-(
-    cd "$out/release"
-    stem=vtium-${tag#v}
-    for file in SHA256SUMS "$stem.tar.gz" "$stem-dependencies.tsv" "$stem-vendor.tar.zst"; do
-        fetch "https://github.com/vtium/vtium/releases/download/$tag/$file" "$file"
-        gh attestation verify "$file" --repo vtium/vtium \
-            --signer-workflow vtium/vtium/.github/workflows/release-vendor.yml \
-            --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
-        if [[ $file != SHA256SUMS ]]; then
-            sha256sum -- "$file" | grep -Fx -f - SHA256SUMS
-        fi
-        echo "verified $file" >> "$out/inputs.txt"
-    done
-    tar --zstd -xf "$stem-vendor.tar.zst" -C "$out/build"
-)
+while read -r kind name tag commit; do
+    [[ $kind == upstream ]] || continue
+    mkdir "$out/release/$name"
+    (
+        cd "$out/release/$name"
+        stem=$name-${tag#v}
+        [[ -z $cache || ! -d $cache/$name ]] || cache=$cache/$name
+        for file in SHA256SUMS "$stem.tar.gz" "$stem-dependencies.tsv" "$stem-vendor.tar.zst"; do
+            fetch "https://github.com/vtium/$name/releases/download/$tag/$file" "$file"
+            gh attestation verify "$file" --repo "vtium/$name" \
+                --signer-workflow "vtium/$name/.github/workflows/release-vendor.yml" \
+                --source-ref "refs/tags/$tag" --source-digest "$commit" --deny-self-hosted-runners
+            if [[ $file != SHA256SUMS ]]; then
+                sha256sum -- "$file" | grep -Fx -f - SHA256SUMS
+            fi
+            echo "verified $name $file" >> "$out/inputs.txt"
+        done
+    )
+    # vtium-console fetches its crates in prepare(). The vendor archive stands
+    # in for the network, one folder above the recipe. The other recipes have
+    # it as a source, whose SHA-256 makepkg checks once more.
+    archive=$out/release/$name/$name-${tag#v}-vendor.tar.zst
+    if [[ $name == vtium ]]; then
+        tar --zstd -xf "$archive" -C "$out/build/vtium-console"
+    else
+        ln "$archive" "$out/inputs/"
+    fi
+done < <(cat "$out/inputs.txt")
 while read -r url; do
     fetch "$url" "$out/inputs/${url##*/}"
-done < <(awk '$1=="source" && $3 ~ /^https:/ {print $3}' "$out/build/vtium/.SRCINFO")
+done < <(awk '$1=="source" && $3 ~ /^https:/ && $3 !~ /-vendor[.]tar[.]zst$/ {print $3}' "$out"/build/*/*/.SRCINFO)
 
 jobs=$(ci/binary-jobs)
-# Install dependencies in the image. Run both recipes as an ordinary
-# user, with only this build's work directories and no network.
+# Install dependencies in the image, all but this repository's own packages.
+# Run the recipes as an ordinary user, with only this build's work
+# directories and no network.
+needs=$(sed -n 's/^\t\(makedepends\|depends\) = \([^<>=:]*\).*/\2/p' "$out"/build/*/*/.SRCINFO |
+    grep -v '^vtium' | sort -u | tr '\n' ' ')
 docker build -q - >"$out/builder.id" <<DOCKERFILE
 FROM $image
-RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh ncurses namcap rust libxkbcommon seatd systemd-libs fontforge
+RUN echo 'Server = https://archive.archlinux.org/repos/$date/\$repo/os/\$arch' > /etc/pacman.d/mirrorlist && sed -i '/^\[options\]/a DisableDownloadTimeout' /etc/pacman.conf && pacman -Syu --noconfirm --needed git openssh namcap $needs
 RUN useradd -u $(id -u) -M builder
 DOCKERFILE
+# makepkg -d skips its check for packages that are not installed, because
+# vtium's own are not. The loop makes the same check for all the others.
 docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \
     -v "$out/build:/build" -v "$out/inputs:/sources" -v "$out/pkgs:/pkgs" \
     -w /build -e HOME=/build -e SRCDEST=/sources -e PKGDEST=/pkgs \
     -e CARGO_BUILD_JOBS="$jobs" -e CARGO_NET_OFFLINE=true "$(cat "$out/builder.id")" \
-    bash -ec 'for recipe in vtium-terminfo vtium; do
-        (cd "$recipe" && makepkg --holdver --noconfirm)
-    done' 2>&1 | tee "$out/build.log"
+    bash -ec 'for recipe in "$@"; do
+        cd "/build/$recipe/$recipe"
+        sed -n "s/^\t\(makedepends\|depends\) = \([^:]*\).*/\2/p" .SRCINFO | { grep -v ^vtium || true; } | xargs -r pacman -T
+        makepkg -d --holdver --noconfirm
+    done' build "${recipes[@]}" 2>&1 | tee "$out/build.log"
 
 cd "$out/pkgs"
-sha256sum -- vtium-[0-9]*.pkg.tar.zst vtium-terminfo-*.pkg.tar.zst >SHA256SUMS
+sha256sum -- "${native_files[@]}" >SHA256SUMS
 docker run --rm --network none --cpus "$jobs" --user "$(id -u):$(id -g)" \
     -v "$out/pkgs:/pkgs:ro" -w /pkgs "$(cat "$out/builder.id")" \
     bash -ec 'namcap ./*.pkg.tar.zst' | tee "$out/namcap.log"
-# The only accepted error is the terminfo hard link, as in ci/build-recipe.
-sed -n '/^[[:space:]]*\(#\|$\)/!s/^/^vtium-terminfo E: /p' \
-    "$top/ci/vtium-terminfo/.namcap-allow" >"$out/namcap.allow"
+# The errors that ci/RECIPE/.namcap-allow accepts, as in ci/build-recipe.
+for recipe in "${recipes[@]}"; do
+    allow=$top/ci/$recipe/.namcap-allow
+    [[ ! -f $allow ]] || while read -r name _; do
+        sed -n "/^[[:space:]]*\(#\|\$\)/!s/^/^$name E: /p" "$allow"
+    done < <(cd "$top" && packages_of "$recipe")
+done >"$out/namcap.allow"
 while IFS= read -r line; do
     if [[ $line == *' E: '* ]]; then
         grep -qE -f "$out/namcap.allow" <<<"$line" || die "$line"
     fi
 done <"$out/namcap.log"
-"$top/ci/check-binaries" "$out/pkgs" 2>&1 | tee "$out/runtime.log"
+"$top/ci/check-binaries" "${trial[@]}" "$out/pkgs" 2>&1 | tee "$out/runtime.log"

@@ -1,17 +1,60 @@
 #!/bin/bash
-# The package revision and architecture also identify the release tag.
+# The packages of a signed download, and the names that go with them. The
+# release revision and the architecture also identify the release tag.
 # shellcheck disable=SC2034
 {
     os=arch
     target=arch-x86_64
     repo=vtium/vtium-arch
-    allowed=vtium/allowed_signers
-    upstream=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
-    version=$(awk '$1=="pkgver"{v=$3} $1=="pkgrel"{r=$3} END{print v "-" r}' vtium/.SRCINFO)
-    [[ v${version%-*} == "${upstream/-alpha./alpha.}" ]] || exit 1
-    pairdir=build/pkgs
+    allowed=vtium-console/allowed_signers
+    # What vtium installs, without the AUR: each recipe after the recipes that
+    # it depends on.
+    recipes=(vtium-terminfo vtium-tools vtium-console vtium-config vtium)
+    # Each program has releases of its own. The recipe of its name, or the
+    # console's for vtium, names the tag that the packages build.
+    programs=(vtium vtium-config vtium-tools)
+    # recipe_of PROGRAM: the recipe that builds the program from its tag.
+    recipe_of() { if [[ $1 == vtium ]]; then echo vtium-console; else echo "$1"; fi; }
+    # tag_of RECIPE: the release tag that the recipe names.
+    tag_of() { sed -n 's/^_tag=//p' "$1/PKGBUILD"; }
+    # packages_of RECIPE: a line for each package that the recipe builds, with
+    # its name, version and file. A package's own architecture counts before
+    # that of the recipe.
+    packages_of() {
+        awk '$1 == "pkgver" { v = $3 } $1 == "pkgrel" { r = $3 }
+            $1 == "pkgname" { name[++n] = $3 }
+            $1 == "arch" && !n { all = $3 } $1 == "arch" && n { own[n] = $3 }
+            END { for (i = 1; i <= n; i++) {
+                a = own[i] ? own[i] : all
+                printf "%s %s-%s %s-%s-%s-%s.pkg.tar.zst\n", name[i], v, r, name[i], v, r, a } }' "$1/.SRCINFO"
+    }
+    # package_lines holds a line for each package, as packages_of prints it.
+    package_lines=() names=() native_files=()
+    while read -r name v file; do
+        package_lines+=("$name $v $file") names+=("$name") native_files+=("$file")
+    done < <(for recipe in "${recipes[@]}"; do packages_of "$recipe"; done)
+    [[ ${names[*]} == 'vtium-terminfo vtium-tools vtium-tools-vt vtium-console vtium-config vtium' ]] ||
+        { echo "target: the recipes build ${names[*]}, which is not what vtium brings" >&2; exit 1; }
+
+    # The version of each recipe is that of the tag it names. A program that
+    # has no release yet stands at the tag v0, whose version is 0.
+    for recipe in "${recipes[@]}"; do
+        want=$(./bump-release pkgver "$(tag_of "$recipe")") || exit 1
+        v=$(sed -n 's/^\tpkgver = //p' "$recipe/.SRCINFO")
+        [[ $v == "$want" ]] ||
+            { echo "target: $recipe is at version $v, and its tag $(tag_of "$recipe") gives $want" >&2; exit 1; }
+    done
+    # The metapackage vtium carries the version of the release. A new set of
+    # packages for the same release takes a new pkgrel of each recipe, which
+    # ./bump-release rebuild gives it.
+    upstream=$(tag_of vtium)
+    read -r _ version _ <<<"${package_lines[-1]}"
+    for recipe in vtium-console vtium-terminfo; do
+        [[ $(tag_of "$recipe") == "$upstream" ]] ||
+            { echo "target: $recipe builds $(tag_of "$recipe"), and vtium builds $upstream" >&2; exit 1; }
+    done
+    pkgdir=build/pkgs
     checksums=build/pkgs/SHA256SUMS
-    native_files=("vtium-$version-x86_64.pkg.tar.zst" "vtium-terminfo-$version-any.pkg.tar.zst")
     files=("${native_files[@]}")
     sign=("${files[@]}")
     [[ $upstream =~ ^v[0-9.]+(-alpha\.[0-9]+)?$ && $version =~ -[1-9][0-9]*$ ]] || exit 1

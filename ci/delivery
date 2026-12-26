@@ -12,38 +12,51 @@ hash() { sha256sum <"$1" | cut -c1-64; }
 regular() { [[ -f $1 && ! -L $1 && -s $1 ]] || die "missing regular file $1"; }
 
 # Recompute the whole file list. Never feed filenames from an artifact to a tool.
-pair() {
+complete() {
     local dir=$1 f
     for f in "${files[@]}" SHA256SUMS; do regular "$dir/$f"; done
     (cd "$dir"; sha256sum -- "${files[@]}" | sort) | cmp - "$dir/SHA256SUMS"
 }
 
+# The first argument is the commits of the programs' tags, one a word, in the
+# order of programs.
 build_record() {
-    [[ $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ ]] || die 'invalid build identity'
-    local packages=$work/packages i
-    for i in 0 1; do
+    local -a commits
+    read -ra commits <<<"$1"
+    [[ ${#commits[@]} == "${#programs[@]}" && $1 =~ ^([0-9a-f]{40}( |$))+$ &&
+       $2 =~ ^[1-9][0-9]*$ && $3 =~ ^[1-9][0-9]*$ ]] || die 'invalid build identity'
+    local packages=$work/packages sources=$work/sources i
+    for i in "${!programs[@]}"; do
+        jq -n --arg program "${programs[i]}" --arg tag "$(tag_of "$(recipe_of "${programs[i]}")")" \
+            --arg commit "${commits[i]}" '{$program,$tag,$commit}'
+    done >"$sources"
+    for i in "${!files[@]}"; do
         jq -n --arg native "${native_files[i]}" --arg asset "${files[i]}" --arg sha256 "$(hash "$4/${files[i]}")" \
             '{$native,$asset,$sha256}'
     done >"$packages"
-    jq -nS --slurpfile packages "$packages" --arg repository "$repo" --arg recipe "$commit" --arg tag "$tag" \
-        --arg target "$target" --arg version "$version" --arg upstream "$upstream" \
-        --arg source "$1" --arg run "$2" --arg attempt "$3" --arg manifest "$(hash "$4/SHA256SUMS")" \
-        '{$repository,$recipe,$tag,$target,$version,$upstream,$source,$run,$attempt,$manifest,$packages}'
+    jq -nS --slurpfile packages "$packages" --slurpfile sources "$sources" --arg repository "$repo" \
+        --arg recipe "$commit" --arg tag "$tag" --arg target "$target" --arg version "$version" --arg upstream "$upstream" \
+        --arg run "$2" --arg attempt "$3" --arg manifest "$(hash "$4/SHA256SUMS")" \
+        '{$repository,$recipe,$tag,$target,$version,$upstream,$sources,$run,$attempt,$manifest,$packages}'
 }
 
 gather() {
     [[ $GITHUB_SHA == "$commit" && $GITHUB_REPOSITORY == "$repo" ]] || die 'wrong checkout'
     local i
-    for i in 0 1; do
-        cp -- "$pairdir/${native_files[i]}" "$2/${files[i]}"
+    for i in "${!files[@]}"; do
+        cp -- "$pkgdir/${native_files[i]}" "$2/${files[i]}"
     done
-    (cd "$2"; for i in 0 1; do
+    (cd "$2"; for i in "${!files[@]}"; do
         printf '%s  %s\n' "$(hash "${files[i]}")" "${native_files[i]}"
     done | sort) | cmp - <(sort "$checksums")
     (cd "$2"; sha256sum -- "${files[@]}" | sort) >"$2/SHA256SUMS"
-    pair "$2"
+    complete "$2"
     build_record "$1" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$2" >"$2/build.json"
 }
+
+# commits_in FILE PATH: the commits of the sources that PATH of the JSON FILE
+# lists, in the form that build_record takes.
+commits_in() { jq -er "$2"' | map(.commit) | join(" ")' "$1"; }
 
 # Only a successful dispatch on main at this exact commit is eligible.
 download() {
@@ -55,9 +68,9 @@ download() {
     [[ $attempt =~ ^[1-9][0-9]*$ ]] || die 'invalid attempt'
     mkdir -m700 -- "$dir"
     gh run download "$run" -R "$repo" -n "candidate-$attempt" -D "$dir"
-    pair "$dir"
+    complete "$dir"
     regular "$dir/build.json"
-    build_record "$(jq -er .source "$dir/build.json")" "$run" "$attempt" "$dir" | cmp - "$dir/build.json"
+    build_record "$(commits_in "$dir/build.json" .sources)" "$run" "$attempt" "$dir" | cmp - "$dir/build.json"
     for f in "${files[@]}" SHA256SUMS build.json; do
         gh attestation verify "$dir/$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/candidate.yml" \
             --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners >&2
@@ -69,7 +82,7 @@ download() {
 receipt() {
     local candidate=$1 result=$2 old=$3 out=$4 id
     local -a logs=(clean/{install,login}/events.log upgrade/{old,live,login,remove,getty}/events.log)
-    pair "$candidate"
+    complete "$candidate"
     [[ $old != "$version" && $old =~ ^[a-zA-Z0-9.~_-]+$ ]] || die 'invalid previous version'
     id=$(head -1 "$result/run")
     [[ $id =~ ^[a-f0-9]{32}$ ]] || die 'invalid run ID'
@@ -77,14 +90,14 @@ receipt() {
     sed -n '2p' "$result/run" | grep -Fx "$os $old $version" >/dev/null
     tail -n +4 "$result/run" | cmp - ci/native/image.sha256
     local i
-    for i in 0 1; do
+    for i in "${!files[@]}"; do
         cmp "$candidate/${files[i]}" "$result/new/${native_files[i]}"
     done
     (cd "$result/new"; sha256sum -- "${native_files[@]}" | sort) | cmp - "$result/new/SHA256SUMS"
     regular "$result/old/SHA256SUMS"
     (cd "$result"; for log in "${logs[@]}"; do regular "$log"; done; sha256sum -- "${logs[@]}") >"$work/logs"
     mkdir -m700 -- "$out"
-    cp "$candidate/${files[0]}" "$candidate/${files[1]}" "$candidate/SHA256SUMS" "$out/"
+    cp "${files[@]/#/$candidate/}" "$candidate/SHA256SUMS" "$out/"
     jq -nS --slurpfile build "$candidate/build.json" --arg id "$id" --arg driver "$driver" \
         --arg old "$old" --arg previous "$(hash "$result/old/SHA256SUMS")" \
         --arg images "$(hash ci/native/image.sha256)" --arg logs "$(hash "$work/logs")" \
@@ -97,11 +110,11 @@ review() {
     dir=$(realpath -m -- "$6")
     mkdir -m700 -- "$dir"
     download "$1" "$dir/candidate"
-    mkdir -p "$dir/$pairdir"
-    for i in 0 1; do
-        cp "$dir/candidate/${files[i]}" "$dir/$pairdir/${native_files[i]}"
+    mkdir -p "$dir/$pkgdir"
+    for i in "${!files[@]}"; do
+        cp "$dir/candidate/${files[i]}" "$dir/$pkgdir/${native_files[i]}"
     done
-    (cd "$dir/$pairdir"; sha256sum -- "${native_files[@]}") >"$dir/$checksums"
+    (cd "$dir/$pkgdir"; sha256sum -- "${native_files[@]}") >"$dir/$checksums"
     ci/test-native "$2" "$3" "$4" "$5" "$dir/build" "$dir/guest"
     receipt "$dir/candidate" "$dir/guest" "$4" "$dir/review"
     echo "Inspect $dir/review and the guest evidence before signing anything."
@@ -109,13 +122,13 @@ review() {
 
 # Check both the local signing request and the files reconstructed from a tag.
 check_receipt() {
-    local receipt=$1 dir=$2 source run attempt
+    local receipt=$1 dir=$2 commits run attempt
     regular "$receipt"
     jq -es 'length==1' "$receipt" >/dev/null
-    source=$(jq -er .build.source "$receipt")
+    commits=$(commits_in "$receipt" .build.sources)
     run=$(jq -er .build.run "$receipt")
     attempt=$(jq -er .build.attempt "$receipt")
-    build_record "$source" "$run" "$attempt" "$dir" >"$work/expected.json"
+    build_record "$commits" "$run" "$attempt" "$dir" >"$work/expected.json"
     jq -e --slurpfile build "$work/expected.json" --arg driver "$driver" --arg images "$(hash ci/native/image.sha256)" '
         .build==$build[0] and (.guest |
         .driver==$driver and .images==$images and (.id|test("^[0-9a-f]{32}$")) and
@@ -129,7 +142,7 @@ approve() {
     local dir=$1 f
     git show HEAD:ci/release.gpg | cmp - ci/release.gpg
     regular ci/release.gpg
-    pair "$dir"
+    complete "$dir"
     check_receipt "$dir/delivery.json" "$dir"
     mkdir -m700 "$work/keyring"
     echo '{}' >"$work/signatures"

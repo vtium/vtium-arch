@@ -1,15 +1,29 @@
-# Sourced only by the guest check on the test disc.
+# Sourced only by the guest check on the test disc, and by the scenario
+# download of ci/suite-runtime. The driver names these functions for the two
+# packages that a release once had. The disc holds every package of a release,
+# which vtium depends on.
+release='vtium vtium-config vtium-console vtium-terminfo vtium-tools vtium-tools-vt'
+
+installed() { pacman -Q | grep '^vtium' | LC_ALL=C sort; }
+
 install_pair() {
     if [ "$1" = live ]; then
         test "$(vercmp "$2" "$3")" -gt 0
     fi
     pacman -U --noconfirm ./*.pkg.tar.zst
+    test "$(installed)" = "$(pacman -Qp ./*.pkg.tar.zst | LC_ALL=C sort)"
 }
 
+# vtium-config and vtium-tools have versions of their own. The last download of
+# two packages is that of 0.1.0alpha.18-2.
 expect_pair() {
-    test "$(pacman -Q vtium vtium-terminfo)" = "$(printf 'vtium %s\nvtium-terminfo %s' "$1" "$1")"
+    local names=$release
+    if [ "$(vercmp "$1" 0.1.0alpha.18-2)" -le 0 ]; then names='vtium vtium-terminfo'; fi
+    test "$(installed | cut -d' ' -f1 | paste -sd' ')" = "$names"
+    test "$(pacman -Q vtium)" = "vtium $1"
 }
 
 remove_pair() {
-    pacman -R --noconfirm vtium vtium-terminfo
+    # shellcheck disable=SC2086 # one package a word
+    pacman -R --noconfirm $release
 }

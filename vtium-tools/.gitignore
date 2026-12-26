@@ -1,0 +1,8 @@
+# What makepkg leaves here: the git clone of vtium-tools, the archive of the crates
+# it builds with, the build and package trees, and the packages.
+/vtium-tools/
+/vtium-tools-*-vendor.tar.zst
+/src/
+/pkg/
+/*.pkg.tar*
+/*.log

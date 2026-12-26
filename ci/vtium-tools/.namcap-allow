@@ -1,0 +1,4 @@
+# vtium-tools-vt holds only the link /usr/bin/vt to the program vtium-tools,
+# which is in the package vtium-tools that it depends on. namcap looks for
+# the program in the same package.
+Symlink \(usr/bin/vt\) points to non-existing vtium-tools

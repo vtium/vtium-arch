@@ -1,0 +1,5 @@
+# namcap wants a license file for each uncommon license that the recipe names,
+# and counts files. vtium-config holds ten such licenses in seven files:
+# crate-notices.txt carries the text of every license of the crates that the
+# program links, ISC, bzip2-1.0.6 and Zlib among them.
+Uncommon license identifiers .* require license files below /usr/share/licenses/vtium-config/ .* Found 7/10 required license files\.$

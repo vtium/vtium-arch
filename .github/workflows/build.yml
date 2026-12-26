@@ -132,22 +132,30 @@ jobs:
           done
           test -z "$failed"
 
+      # These run also when an earlier step failed. A recipe that names no
+      # release yet fails the dry run, and must not hide what they find.
       - name: test-aur-publish
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-aur-publish
 
       - name: test-tag-signature
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-tag-signature
 
       - name: test-install-messages
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-install-messages
 
       - name: test-bump-release
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-bump-release
 
       - name: test-open-bump
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-open-bump
 
       - name: test-publish-aur
+        if: ${{ !cancelled() }}
         run: sudo -u builder ./test-publish-aur
 
   # One check whose name stays the same as recipes come and go, so that
@@ -170,14 +178,17 @@ jobs:
           persist-credentials: false
       - name: Check binary approval and draft handling without credentials
         run: |
-          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release ci/open-bump test-open-bump test-delivery
+          shellcheck -x ci/target ci/delivery ci/build-candidate ci/publish-release ci/open-bump test-open-bump test-delivery \
+            ci/build-suite ci/check-suite ci/suite-runtime ci/check-notices ci/build-recipe ci/publish-aur \
+            ci/build-binaries ci/check-binaries ci/check-runtime ci/prepare-download test-binaries test-prepare-download test-target
+          ./test-target
           ./test-binaries
           ./test-prepare-download
           ./test-delivery
 
   # On main, after the gate, ci/publish-aur compares every recipe that
   # ci/unpublished does not name with its AUR repository, and publishes each
-  # one the AUR is behind on or does not have yet, the consoles first. A
+  # one the AUR is behind on or does not have yet, dependencies first. A
   # later run therefore publishes what an earlier one missed. One run
   # publishes at a time, so two runs never push to one AUR repository at
   # once; GitHub may drop a waiting run, and the next run publishes what it

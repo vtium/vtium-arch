@@ -10,11 +10,15 @@ pkgbase = vtium-minspec-gpu-git
 	license = Unicode-3.0
 	license = MIT-open-group
 	license = BSD-3-Clause
+	license = BSD-2-Clause
+	license = ISC
+	license = bzip2-1.0.6
 	license = Apache-2.0
 	license = CC-BY-4.0
 	makedepends = cargo
 	makedepends = git
 	makedepends = fontforge
+	makedepends = python
 	depends = glibc
 	depends = libgcc
 	depends = libxkbcommon
@@ -25,8 +29,11 @@ pkgbase = vtium-minspec-gpu-git
 	optdepends = vtium-fonts: the rest of vtium's catalog of font sets, and the fonts they draw with
 	optdepends = kbd: console fonts, which vconsole.conf's FONT= and vtium.conf's font-name can name
 	optdepends = kmscon-terminfo: the terminfo entry kmscon, for sessions run with term=kmscon
-	provides = vtium=0.1.0alpha.18.r0.g1ec6e01
-	conflicts = vtium
+	optdepends = vtium-config: the configuration tool that vtium config opens, for fonts, colors, effects and displays
+	optdepends = vtium-tools: small terminal programs, such as vtium-clipboard, which copies text from a script
+	provides = vtium-console=0.1.0alpha.18.r0.g1ec6e01
+	conflicts = vtium-console
+	conflicts = vtium<0.1.0alpha.19
 	noextract = terminus-font-4.49.1.tar.gz
 	noextract = terminus-ttf-4.49.3.zip
 	noextract = FontPatcher.zip
