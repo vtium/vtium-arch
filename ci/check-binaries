@@ -65,7 +65,7 @@ if "$signed"; then
     docker exec "$web" tar -cf - -C /tmp repo unsigned successor sync pkg trial.crt |
         "${client[@]}" --pull=never --network "container:$web" \
         -v "$top/ci/check-signed-install:/check-signed-install:ro" \
-        "$base" bash /check-runtime "$date" "$upstream" "${packages[@]}"
+        "$base" bash /check-runtime "$date" "$upstream" "${package_lines[@]}"
     # Require a fresh fetch of each package and its detached signature.
     requests=$(docker logs "$web" 2>&1)
     for file in "${native_files[@]}"; do
@@ -77,5 +77,5 @@ if "$signed"; then
         done
     done
 else
-    "${client[@]}" "$base" bash /check-runtime "$date" "$upstream" "${packages[@]}"
+    "${client[@]}" "$base" bash /check-runtime "$date" "$upstream" "${package_lines[@]}"
 fi

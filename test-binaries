@@ -60,7 +60,7 @@ echo 'accepted valid package manifest'
 # The container compares each file with the name and version that belong to it.
 check() { TEST_CPUS=4 EXPECTED_CPUS=4 ci/check-binaries "$@" "$tmp/pkgs" >"$tmp/log"; }
 check
-for package in "${packages[@]}"; do
+for package in "${package_lines[@]}"; do
     read -r name v file <<<"$package"
     [[ $file == "$name-$v-"@(any|x86_64).pkg.tar.zst ]]
     grep -qxF "argument $package" "$tmp/log" || { echo "the container cannot check $file" >&2; exit 1; }

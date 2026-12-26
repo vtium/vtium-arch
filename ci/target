@@ -28,10 +28,10 @@
                 a = own[i] ? own[i] : all
                 printf "%s %s-%s %s-%s-%s-%s.pkg.tar.zst\n", name[i], v, r, name[i], v, r, a } }' "$1/.SRCINFO"
     }
-    # packages holds a line for each package, as packages_of prints it.
-    packages=() names=() native_files=()
+    # package_lines holds a line for each package, as packages_of prints it.
+    package_lines=() names=() native_files=()
     while read -r name v file; do
-        packages+=("$name $v $file") names+=("$name") native_files+=("$file")
+        package_lines+=("$name $v $file") names+=("$name") native_files+=("$file")
     done < <(for recipe in "${recipes[@]}"; do packages_of "$recipe"; done)
     [[ ${names[*]} == 'vtium-terminfo vtium-tools vtium-tools-vt vtium-console vtium-config vtium' ]] ||
         { echo "target: the recipes build ${names[*]}, which is not what vtium brings" >&2; exit 1; }
@@ -48,7 +48,7 @@
     # packages for the same release takes a new pkgrel of each recipe, which
     # ./bump-release rebuild gives it.
     upstream=$(tag_of vtium)
-    read -r _ version _ <<<"${packages[-1]}"
+    read -r _ version _ <<<"${package_lines[-1]}"
     for recipe in vtium-console vtium-terminfo; do
         [[ $(tag_of "$recipe") == "$upstream" ]] ||
             { echo "target: $recipe builds $(tag_of "$recipe"), and vtium builds $upstream" >&2; exit 1; }

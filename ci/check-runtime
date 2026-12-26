@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ -f /.dockerenv && $PWD == /pkgs && $# -gt 2 ]] || exit 1
 # The arguments are the Arch archive's date, vtium's tag, and then a line for
-# each package with its name, version and file, as in packages of ci/target.
+# each package with its name, version and file, as in package_lines of ci/target.
 date=$1 tag=$2
 mapfile -t names < <(printf '%s\n' "${@:3}" | cut -d' ' -f1 | LC_ALL=C sort)
 no_compiler() {
