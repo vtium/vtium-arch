@@ -1,14 +1,14 @@
 pkgbase = vtium-terminfo
 	pkgdesc = The terminfo entry xterm-vtium, for sessions in vtium
-	pkgver = 0.1.0alpha.18
-	pkgrel = 2
+	pkgver = 0.1.0alpha.17
+	pkgrel = 1
 	url = https://github.com/vtium/vtium
 	arch = any
 	license = MIT
 	makedepends = git
 	makedepends = openssh
 	makedepends = ncurses
-	source = vtium::git+https://github.com/vtium/vtium.git#tag=v0.1.0-alpha.18
+	source = vtium::git+https://github.com/vtium/vtium.git#tag=v0.1.0-alpha.17
 	source = allowed_signers
 	sha256sums = SKIP
 	sha256sums = b78fdfa9ffe47c73062cbe69f711c350f20fe5a5847e1f6efd6f4670eddbfaa8
