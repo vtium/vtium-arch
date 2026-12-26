@@ -21,14 +21,14 @@
 # release's SHA256SUMS, and only after gh attestation verify has checked that
 # the repository's release workflow made SHA256SUMS from that tag's commit.
 #
-# The recipes of vtium/vtium are vtium, vtium-full, vtium-minspec,
-# vtium-minspec-gpu, vtium-terminfo and vtium-fonts. They move together,
-# because every console package built from a release depends on
-# vtium-terminfo from the same release, vtium-fonts ships the frits of
-# the same release, and the metapackage vtium-full, which builds nothing
-# from the tag, carries the release's version and asks for vtium and
-# vtium-fonts at least at that version. bump-release refuses to run when
-# their _tag values differ.
+# The recipes of vtium/vtium are vtium-console, vtium-minspec,
+# vtium-minspec-gpu, vtium-terminfo and vtium-fonts, and the metapackages
+# vtium and vtium-full. They move together, because every console
+# package built from a release depends on vtium-terminfo from the same
+# release, vtium-fonts ships the frits of the same release, and each
+# metapackage, which builds nothing from the tag, carries the release's
+# version and asks for the console, or for vtium and vtium-fonts, at least at
+# that version. bump-release refuses to run when their _tag values differ.
 #
 # A -git recipe is a directory whose name ends in -git and whose PKGBUILD
 # sets no _tag: vtium-git, vtium-minspec-git, vtium-minspec-gpu-git and
@@ -305,13 +305,13 @@ if [ -z "$best" ]; then
 fi
 [ "$(vercmp "$best_pkgver" "$current_pkgver")" -gt 0 ] || exit 0
 
-# The README's table of recipes names the tag in the row of vtium/, and
+# The README's table of recipes names the tag in the row of vtium-console/, and
 # bump-release rewrites it there. It checks for the row before it changes
 # anything, so that it never leaves the recipes moved and the README not.
 # shellcheck disable=SC2016 # the backquotes are Markdown's, not the shell's
-row='^| `vtium/` |.*the tag `[^`]*`'
+row='^| `vtium-console/` |.*the tag `[^`]*`'
 [ "$repo" != vtium/vtium ] || grep -q "$row" README.md ||
-	die "README.md has no row for vtium/ that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
+	die "README.md has no row for vtium-console/ that names 'the tag \`...\`', so bump-release cannot rewrite the tag there"
 git_plan "$best"
 for r in "${recipes[@]}"; do
 	[ -z "$(old_vendor_sum "$r")" ] || vendor_plan "$best"
@@ -326,7 +326,7 @@ for r in "${recipes[@]}"; do
 done
 git_move
 
-[ "$repo" != vtium/vtium ] || sed -i "/^| \`vtium\/\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
+[ "$repo" != vtium/vtium ] || sed -i "/^| \`vtium-console\/\` |/s/the tag \`[^\`]*\`/the tag \`$best\`/" README.md
 
 printf 'current=%s\n' "$current"
 printf 'tag=%s\n' "$best"

@@ -3,9 +3,11 @@ name: watch the releases
 # The watcher. It follows the releases of vtium, vtium-config and vtium-tools,
 # each in a job and a pull request of its own. When one of them publishes a
 # release newer than the tag its recipes build, the watcher moves those recipes
-# to that release (./bump-release). vtium has six release recipes, and its pull
-# request also moves the static pkgver of the -git recipes. vtium-config and
-# vtium-tools have one recipe each. The watcher queues each pull request to
+# to that release (./bump-release). The recipes of the program vtium are
+# vtium-console, vtium-terminfo, vtium-fonts, the minspec consoles and the
+# metapackages vtium and vtium-full, and its pull request also moves the
+# static pkgver of the -git recipes. vtium-config and vtium-tools
+# have one recipe each. The watcher queues each pull request to
 # merge once build.yml's gate passes. build.yml then publishes the recipes to
 # the AUR from main.
 on:

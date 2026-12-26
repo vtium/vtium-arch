@@ -26,7 +26,7 @@ fail() {
 	fails=$((fails + 1))
 }
 
-release_recipes=(vtium vtium-fonts vtium-full vtium-minspec vtium-minspec-gpu vtium-terminfo)
+release_recipes=(vtium vtium-console vtium-fonts vtium-full vtium-minspec vtium-minspec-gpu vtium-terminfo)
 git_recipes=(vtium-git vtium-minspec-git vtium-minspec-gpu-git vtium-terminfo-git)
 
 # The clone, with the working copy's bump-release committed in it, so a
@@ -37,7 +37,7 @@ cp "$here/bump-release" bump-release
 git add bump-release
 git commit -q --allow-empty -m "the bump-release under test"
 base=$(git rev-parse HEAD)
-start=$(sed -n 's/^_tag=//p' vtium/PKGBUILD)
+start=$(sed -n 's/^_tag=//p' vtium-console/PKGBUILD)
 start_pkgver=$(./bump-release pkgver "$start")
 
 # A stand-in for vtium's repository: one commit for each tag the cases
@@ -143,7 +143,7 @@ done
 api "$tmp/draft.json" v9.0.0:draft "$start:pre"
 unchanged "a draft release changes nothing" "$(run "$tmp/draft.json")"
 
-# A newer pre-release of vtium moves its six release recipes and the README,
+# A newer pre-release of vtium moves its seven release recipes and the README,
 # and leaves vtium-config and vtium-tools alone.
 # A version no real release reaches, so it stays newer than whatever the
 # recipes build after each real bump.
@@ -164,14 +164,16 @@ for r in "${release_recipes[@]}"; do
 	[ "$got" = "$new $new_pkgver 1" ] && ok "$r builds $new as $new_pkgver-1" || fail "$r builds $new as $new_pkgver-1" "it reads _tag, pkgver, pkgrel: $got"
 	srcinfo=$(cd "$r" && makepkg --printsrcinfo)
 	[ "$srcinfo" = "$(cat "$r/.SRCINFO")" ] && ok "$r/.SRCINFO is what makepkg --printsrcinfo prints" || fail "$r/.SRCINFO" "it is not what makepkg --printsrcinfo prints"
-	# The metapackage vtium-full builds nothing from the tag. It moves with
-	# the others, and asks for vtium and vtium-fonts at least at the new
-	# version, the release it carries.
-	if [ "$r" = vtium-full ]; then
+	# The metapackages build nothing from the tag. They move with the others,
+	# and ask for the packages of the release at least at the new version.
+	case $r in
+	vtium) want="vtium-console>=$new_pkgver vtium-config vtium-tools vtium-tools-vt " ;;
+	vtium-full) want="vtium>=$new_pkgver vtium-fonts>=$new_pkgver " ;;
+	*) want= ;;
+	esac
+	if [ -n "$want" ]; then
 		deps=$(sed -n 's/^\tdepends = //p' "$r/.SRCINFO" | tr '\n' ' ')
-		[ "$deps" = "vtium>=$new_pkgver vtium-fonts>=$new_pkgver vtium-config vtium-tools vtium-tools-vt " ] &&
-			ok "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver, and on the rest at any version" ||
-			fail "$r/.SRCINFO depends on vtium and vtium-fonts at least at $new_pkgver, and on the rest at any version" "its depends read: $deps"
+		[ "$deps" = "$want" ] && ok "$r/.SRCINFO depends on $want" || fail "$r/.SRCINFO depends on $want" "its depends read: $deps"
 		continue
 	fi
 	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#tag=$new" "$r/.SRCINFO" &&
@@ -187,7 +189,7 @@ for r in "${git_recipes[@]}"; do
 		fail "$r reads $want_pkgver-1, what its pkgver() prints for $new" "it reads pkgver, pkgrel: $got"
 	srcinfo=$(cd "$r" && makepkg --printsrcinfo)
 	[ "$srcinfo" = "$(cat "$r/.SRCINFO")" ] && ok "$r/.SRCINFO is what makepkg --printsrcinfo prints" || fail "$r/.SRCINFO" "it is not what makepkg --printsrcinfo prints"
-	grep -qxE "	provides = vtium(-terminfo)?=$want_pkgver" "$r/.SRCINFO" &&
+	grep -qxE "	provides = vtium-(console|terminfo)=$want_pkgver" "$r/.SRCINFO" &&
 		ok "$r/.SRCINFO provides its package at $want_pkgver" || fail "$r/.SRCINFO provides its package at $want_pkgver" "$(grep provides "$r/.SRCINFO")"
 	grep -q '^_tag=' "$r/PKGBUILD" && fail "$r stays a -git recipe" "it has a _tag line"
 	grep -qxF "	source = vtium::git+https://github.com/vtium/vtium.git#branch=main" "$r/.SRCINFO" &&
@@ -195,11 +197,11 @@ for r in "${git_recipes[@]}"; do
 	[ "$(vercmp "$(own_pkgver "$r" "$new" | sed 's/\.r0\./.r1./')" "$want_pkgver")" -gt 0 ] &&
 		ok "$r: a build of a later commit on main sorts after $want_pkgver" || fail "$r: a later build sorts after $want_pkgver" "vercmp says otherwise"
 done
-grep '^| `vtium/` |' README.md | grep -qF "the tag \`$new\`" &&
-	ok "the README's table names $new" || fail "the README's table names $new" "$(grep -F '| `vtium/` |' README.md)"
+grep '^| `vtium-console/` |' README.md | grep -qF "the tag \`$new\`" &&
+	ok "the README's table names $new" || fail "the README's table names $new" "$(grep -F '| `vtium-console/` |' README.md)"
 changed=$(git status --porcelain | awk '{ print $2 }' | sort | tr '\n' ' ')
 want_changed=$(for r in "${release_recipes[@]}" "${git_recipes[@]}"; do printf '%s/.SRCINFO\n%s/PKGBUILD\n' "$r" "$r"; done | { cat; echo README.md; } | sort | tr '\n' ' ')
-[ "$changed" = "$want_changed" ] && ok "the bump changes the ten recipes and the README alone" || fail "the bump changes the ten recipes and the README alone" "it changed: $changed"
+[ "$changed" = "$want_changed" ] && ok "the bump changes the eleven recipes and the README alone" || fail "the bump changes the eleven recipes and the README alone" "it changed: $changed"
 for r in "${git_recipes[@]}"; do
 	lines=$(git diff --numstat -- "$r/PKGBUILD" | awk '{ print $1 " " $2 }')
 	[ "$lines" = "1 1" ] || [ "$lines" = "2 2" ] && ok "the bump changes only the pkgver and pkgrel of $r/PKGBUILD" ||
@@ -282,10 +284,10 @@ err=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>&1) && fail "a pkgver
 git checkout -q vtium-minspec/PKGBUILD
 
 # A README whose table has lost the row is refused.
-sed -i '/^| `vtium\/` |/d' README.md
-git commit -q -am "no row for vtium/"
-err=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>&1) && fail "a README without the row for vtium/ is refused" "it passed" ||
-	{ grep -qF "README.md has no row for vtium/" <<<"$err" && ok "a README without the row for vtium/ is refused" || fail "a README without the row for vtium/ is refused" "got: $err"; }
+sed -i '/^| `vtium-console\/` |/d' README.md
+git commit -q -am "no row for vtium-console/"
+err=$(VTIUM_RELEASES_JSON=$tmp/newer.json ./bump-release 2>&1) && fail "a README without the row for vtium-console/ is refused" "it passed" ||
+	{ grep -qF "README.md has no row for vtium-console/" <<<"$err" && ok "a README without the row for vtium-console/ is refused" || fail "a README without the row for vtium-console/ is refused" "got: $err"; }
 
 # A bump fails and changes nothing when GitHub's API cannot say which
 # commit the new tag names, since the -git recipes' pkgver needs it.
@@ -417,15 +419,17 @@ $sum
 $(sha256sum "$r/allowed_signers" | cut -d' ' -f1)"
 	[ "$got" = "$want" ] && ok "$r builds $new, with the vendor archive at the SHA-256 of that release" ||
 		fail "$r builds $new, with the vendor archive at the SHA-256 of that release" "its sources and sums read: $got"
-	# Up to 0.1.0-alpha.18, the vtium package holds vtium-config and the
+	# Before 0.1.0-alpha.19, the package vtium holds vtium-config and the
 	# clipboard names. vtium-config and vtium-tools refuse to install beside
-	# it, and no bump moves the version they name.
-	case $r in
-	vtium-config) floor='depends = vtium>=0.1.0alpha.19' ;;
-	vtium-tools) floor='conflicts = vtium<0.1.0alpha.19' ;;
-	esac
-	grep -qxF "	$floor" "$r/.SRCINFO" && ok "$r keeps the line $floor" ||
-		fail "$r keeps the line $floor" "$(grep 'vtium[<>]' "$r/.SRCINFO" || echo "it names no version of vtium")"
+	# it, and no bump moves the version they name. vtium-config never depends
+	# on the metapackage vtium, which depends on it.
+	floors='conflicts = vtium<0.1.0alpha.19'
+	[ "$r" != vtium-config ] || floors+=$'\ndepends = vtium-console>=0.1.0alpha.19'
+	got=$(sed -nE 's/^\t((conflicts|depends) = vtium.*)/\1/p' "$r/.SRCINFO" | grep '[<>]' | LC_ALL=C sort || true)
+	[ "$got" = "$floors" ] && ok "$r names the oldest vtium it accepts" ||
+		fail "$r names the oldest vtium it accepts" "it reads: $got"
+	! grep -qE '^\tdepends = vtium([<>=]|$)' "$r/.SRCINFO" && ok "$r does not depend on the metapackage vtium" ||
+		fail "$r does not depend on the metapackage vtium" "it does"
 	# The checksum counts only when the release workflow of that repository
 	# made it from the tag's commit.
 	call=$(sed "s|verify [^ ]*/SHA256SUMS |verify SHA256SUMS |" "$tmp/gh-calls")
